@@ -19079,3 +19079,16 @@ html[data-theme="dark"] .pool-warn-hint {
   border-color: rgba(248, 113, 113, 0.32);
   background: rgba(239, 68, 68, 0.1);
 }
+
+
+/* Native iOS manager tab controller overlays the scroll viewport; preserve
+   the last row above its measured safe area and never show two bottom bars. */
+:root.native-ios-tabs[data-platform="ios"] .mobile-bottom-nav {
+  display: none !important;
+}
+:root.native-ios-tabs[data-platform="ios"] .wx-mobile .mobile-im-scroll {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+:root.native-ios-tabs-visible[data-platform="ios"] .wx-mobile .mobile-im-scroll {
+  padding-bottom: max(var(--native-ios-tab-inset, 0px), env(safe-area-inset-bottom, 0px));
+}

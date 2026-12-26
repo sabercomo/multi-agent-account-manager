@@ -318,6 +318,7 @@ func initPlugin() -> Plugin {
 
 public class AccountSessionPlugin: Plugin {
   private weak var hostWebView: WKWebView?
+  private let nativeManagerTabs = NativeManagerTabBar()
   private weak var hostWebViewSuperview: UIView?
   private var hostWebViewConstraints: [NSLayoutConstraint] = []
   private var orientationObserver: NSObjectProtocol?
@@ -485,6 +486,7 @@ public class AccountSessionPlugin: Plugin {
     let setup = { [weak self, weak webview] in
       guard let self = self, let webview = webview else { return }
       self.hostWebView = webview
+      self.nativeManagerTabs.attach(webview)
       self.applyHostWebViewLayout(webview, notifyResize: false)
 
       if self.orientationObserver == nil {
