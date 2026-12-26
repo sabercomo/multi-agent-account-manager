@@ -51,12 +51,11 @@ if (typeof window !== "undefined") {
   });
 }
 import "./styles.css";
+import "./desktop-theme.css";
 import {
   attachLiquidLens,
   animateModalMorphClose,
   animateModalMorphOpen,
-  ensureGooFilter,
-  isLiquidPerfMode,
 } from "./liquid_glass";
 import {
   closeActiveExtensionModal,
@@ -572,6 +571,109 @@ async function refreshProxyHealth(providerId: ProviderId): Promise<void> {
 const ICON_PROXY_STATUS = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M2.3 8h11.4"/><path d="M8 2a8.6 8.6 0 0 1 2.4 6A8.6 8.6 0 0 1 8 14a8.6 8.6 0 0 1-2.4-6A8.6 8.6 0 0 1 8 2z"/></svg>`;
 
 type SettingsTab = "general" | "appearance" | "automation" | "broadcast" | "notifications" | "computer" | "mcp" | "gateway" | "integrations" | "network";
+
+let settingsNavSearchQuery = "";
+
+const DESKTOP_SETTINGS_ICONS: Record<SettingsTab | "back" | "chevronRight" | "search" | "host", string> = {
+  back: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`,
+  chevronRight: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+  search: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
+  host: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></svg>`,
+  general: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg>`,
+  appearance: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>`,
+  automation: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+  broadcast: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 9 15M22 2l-7 20-4-9-9-4Z"/></svg>`,
+  computer: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></svg>`,
+  mcp: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>`,
+  gateway: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.5-8.97 4.08a2 2 0 0 1-1.66 0L2 12.5"/><path d="m22 17-8.97 4.08a2 2 0 0 1-1.66 0L2 17"/></svg>`,
+  integrations: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>`,
+  notifications: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`,
+  network: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>`,
+};
+
+const DESKTOP_SETTINGS_META: Record<SettingsTab, { group: string; desc: string; keywords: string; pro?: boolean }> = {
+  general: { group: "", desc: "语言、列表排序、翻译引擎、托盘行为、防休眠、下载目录与全局快捷键。", keywords: "语言 排序 翻译 托盘 休眠 下载 快捷键 language sort tray sleep" },
+  appearance: { group: "", desc: "浅色 / 深色主题、界面缩放比例、侧栏材质与减弱动态效果。", keywords: "主题 浅色 深色 缩放 材质 动态 密度 theme zoom motion density" },
+  automation: { group: "智能与协作", desc: "权限自动审批、协议直连、Muse 视频冷却自动切号、保活槽位与静默同步间隔。", keywords: "审批 协议 视频 冷却 切号 保活 回收 同ip 笔记 ai approval keepalive" },
+  broadcast: { group: "智能与协作", desc: "向同一平台下的已登录账号并发发送测试提示词。", keywords: "群发 广播 并发 broadcast" },
+  computer: { group: "智能与协作", desc: "桌面操控权限、安全黑名单与全局急停队列。", keywords: "电脑控制 急停 权限 黑名单 远程 computer" },
+  mcp: { group: "连接与扩展", desc: "内置本地 HTTP MCP 服务与外部 Stdio / HTTP 工具服务器。", keywords: "mcp token 端口 stdio http tool" },
+  gateway: { group: "连接与扩展", desc: "本地 OpenAI 兼容 API 网关、密钥、局域网开关与模型路由池。", keywords: "api 网关 路由池 key 局域网 gateway openai pro", pro: true },
+  integrations: { group: "连接与扩展", desc: "浏览器伴侣扩展桥接与微信 iLink / QQ Bot 消息通道。", keywords: "扩展 浏览器 bridge 微信 ilink qq bot 通道" },
+  notifications: { group: "应用", desc: "桌面回复通知、后台提醒策略、内置音效或自定义提示音。", keywords: "通知 提示音 音量 音效 后台 notify sound" },
+  network: { group: "应用", desc: "协议抓包、站点适配覆写、脱敏诊断报告与版本更新。", keywords: "网络 诊断 抓包 适配器 更新 热更 network diagnostics update" },
+};
+
+function renderDesktopStatusBar(state: ManagerSnapshot): string {
+  const accounts = state.accounts ?? [];
+  const onlineAccounts = accounts.filter((a) => resolveAccountPresence(state, a).state !== "offline");
+  const riskMap = computeSameIpRiskMap(state);
+  const riskCount = riskMap.size;
+
+  const quotaSnips = onlineAccounts
+    .map((acc) => {
+      const presence = resolveAccountPresence(state, acc);
+      const qState = resolveQuotaState(acc);
+      const summary = buildSidebarQuotaSummary(acc, presence, qState);
+      if (!summary) return null;
+      const dotCls = summary.tone === "limited" ? "err" : summary.tone === "low" || summary.tone === "extra" ? "warn" : "ok";
+      return `<button class="dh-sb-btn dh-sb-hide-sm" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" title="${escapeHtml(summary.title)}" type="button"><span class="dh-sb-dot ${dotCls}" aria-hidden="true"></span><span>${escapeHtml(localizeAccountAlias(acc.alias))} · ${escapeHtml(summary.narrowText)}</span></button>`;
+    })
+    .filter((x): x is string => Boolean(x))
+    .slice(0, 3)
+    .join("");
+
+  const pools = state.proxyPools ?? [];
+  const totalNodes = pools.reduce((sum, p) => sum + (p.proxies?.length ?? 0), 0);
+  const proxyLabel =
+    pools.length > 0
+      ? t("{0} 个代理池 · {1} 节点", pools.length, totalNodes)
+      : t("代理池");
+
+  const localMcp = state.settings.localMcp;
+  const mcpActive = Boolean(localMcp?.enabled);
+  const mcpLabel = mcpActive ? `MCP :${localMcp?.port ?? 19732}` : t("MCP 已停");
+
+  const cuBusy = Boolean(desktopControlProgress?.active);
+  const cuEnabled = Boolean(state.settings.computerUse?.enabled);
+  const cuLabel = cuBusy
+    ? t("电脑控制：运行中")
+    : cuEnabled
+      ? t("电脑控制：待机")
+      : t("电脑控制：关闭");
+
+  const remoteCount = (state.remoteHosts ?? []).length;
+  const curVer = updateState.result?.currentVersion;
+
+  return `
+    <footer class="dh-statusbar" aria-label="${tHtml("应用状态栏")}">
+      <div class="dh-sb-group">
+        <button class="dh-sb-btn" data-desktop-tab="contacts" title="${tHtml("查看通讯录与账号状态")}" type="button">
+          <span class="dh-sb-dot ${onlineAccounts.length > 0 ? "ok" : "warn"}" aria-hidden="true"></span>
+          <span>${tHtml("在线 {0}/{1}", onlineAccounts.length, accounts.length)}</span>
+        </button>
+        ${quotaSnips}
+        ${riskCount > 0 ? `<button class="dh-sb-btn is-warn" data-desktop-tab="pools" title="${tHtml("前往代理池排查同平台共用出口")}" type="button"><span class="dh-sb-dot warn" aria-hidden="true"></span><span>${tHtml("{0} 号共用出口预警", riskCount)}</span></button>` : ""}
+      </div>
+      <div class="dh-sb-group">
+        <button class="dh-sb-btn" data-desktop-tab="pools" title="${tHtml("管理代理池与节点测速")}" type="button">
+          <span class="dh-sb-dot ${pools.length > 0 ? "ok" : ""}" aria-hidden="true"></span>
+          <span>${escapeHtml(proxyLabel)}</span>
+        </button>
+        <button class="dh-sb-btn dh-sb-hide-sm" data-open-settings-tab="mcp" title="${tHtml("打开 MCP 扩展设置")}" type="button">
+          <span class="dh-sb-dot ${mcpActive ? "ok" : ""}" aria-hidden="true"></span>
+          <span>${escapeHtml(mcpLabel)}</span>
+        </button>
+        <button class="dh-sb-btn dh-sb-hide-sm ${cuBusy ? "is-err" : ""}" data-open-settings-tab="computer" title="${tHtml("打开电脑控制设置")}" type="button">
+          <span class="dh-sb-dot ${cuBusy ? "err" : cuEnabled ? "ok" : ""}" aria-hidden="true"></span>
+          <span>${escapeHtml(cuLabel)}</span>
+        </button>
+        ${remoteCount > 0 ? `<button class="dh-sb-btn dh-sb-hide-sm" data-open-settings-tab="computer" type="button"><span>${tHtml("远程主机 {0}", remoteCount)}</span></button>` : ""}
+        ${curVer ? `<span class="dh-sb-hide-sm" style="color:var(--dh-text-muted);font-family:var(--dh-font-mono);">v${escapeHtml(curVer)}</span>` : ""}
+      </div>
+    </footer>
+  `;
+}
 
 const BROADCAST_PROMPT_STORAGE_KEY = "diehao_broadcast_prompt";
 const BROADCAST_CHANNEL_STORAGE_KEY = "diehao_broadcast_channel";
@@ -3163,7 +3265,7 @@ const DESKTOP_RAIL_DEFAULT_W = 60;
 const DESKTOP_RAIL_MIN_W = 52;
 const DESKTOP_RAIL_MAX_W = 124;
 const DESKTOP_RAIL_COLLAPSE_THRESHOLD = 36;
-const DESKTOP_LIST_DEFAULT_W = 268;
+const DESKTOP_LIST_DEFAULT_W = 296;
 const DESKTOP_LIST_MIN_W = 180;
 const DESKTOP_LIST_MAX_W = 400;
 const DESKTOP_LIST_COLLAPSE_THRESHOLD = 130;
@@ -13680,22 +13782,60 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const activeTabObj = settingsTabs.find((tb) => tb.id === activeTab) ?? settingsTabs[0];
 
     if (!isMobile) {
+      const q = settingsNavSearchQuery.trim().toLowerCase();
+      const filteredTabs = q
+        ? settingsTabs.filter((tb) => {
+            const meta = DESKTOP_SETTINGS_META[tb.id];
+            return `${tb.label} ${meta.group} ${meta.desc} ${meta.keywords}`.toLowerCase().includes(q);
+          })
+        : settingsTabs;
+      const groupOrder = ["", "智能与协作", "连接与扩展", "应用"];
+      const navHtml = groupOrder
+        .map((grp) => {
+          const list = filteredTabs.filter((tb) => DESKTOP_SETTINGS_META[tb.id].group === grp);
+          if (list.length === 0) return "";
+          return `
+            <div class="orca-nav-group">
+              ${grp ? `<div class="orca-nav-group-lbl">${escapeHtml(t(grp))}</div>` : ""}
+              ${list
+                .map((tb) => {
+                  const meta = DESKTOP_SETTINGS_META[tb.id];
+                  return `
+                    <button class="settings-nav-item${activeTab === tb.id ? " active" : ""}" type="button" role="tab" aria-selected="${activeTab === tb.id ? "true" : "false"}" data-settings-tab="${tb.id}" ${saving ? "disabled" : ""}>
+                      <span class="orca-nav-ic" aria-hidden="true">${DESKTOP_SETTINGS_ICONS[tb.id]}</span>
+                      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(tb.label)}</span>
+                      ${meta.pro ? `<span class="orca-pro-tag">Pro</span>` : ""}
+                    </button>
+                  `;
+                })
+                .join("")}
+            </div>
+          `;
+        })
+        .join("");
+      const activeMeta = DESKTOP_SETTINGS_META[activeTab];
+      const hostLabel = state.platform === "windows" ? t("本地 Windows") : t("本地 Mac");
       return `
-        <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+        <div class="${modalOverlayClass()} dh-settings-overlay" role="dialog" aria-modal="true" aria-label="${tHtml("设置")}">
           <div class="modal-card settings-modal-card is-two-col">
-            <div class="settings-shell">
-              <aside class="settings-nav-col" role="tablist" aria-label="${tHtml("设置分类")}">
-                <div class="settings-nav-title">${tHtml("设置")}</div>
-                ${settingsTabs
-                  .map(
-                    (tb) => `
-                      <button class="settings-nav-item${activeTab === tb.id ? " active" : ""}" type="button" role="tab" aria-selected="${activeTab === tb.id ? "true" : "false"}" data-settings-tab="${tb.id}" ${saving ? "disabled" : ""}>
-                        <span class="settings-nav-dot" aria-hidden="true"></span>
-                        <span>${escapeHtml(tb.label)}</span>
-                      </button>
-                    `
-                  )
-                  .join("")}
+            <div class="orca-set-shell">
+              <aside class="orca-set-sidebar settings-nav-col" role="tablist" aria-label="${tHtml("设置分类")}">
+                <div class="orca-set-top">
+                  <button class="orca-back-btn" type="button" data-settings-close="1" ${saving ? "disabled" : ""}>
+                    ${DESKTOP_SETTINGS_ICONS.back}
+                    <span>${tHtml("返回应用")}</span>
+                  </button>
+                </div>
+                <div class="orca-set-search-box">
+                  <div class="orca-set-search">
+                    ${DESKTOP_SETTINGS_ICONS.search}
+                    <input id="settings-search-input" type="text" placeholder="${tHtml("搜索设置")}" value="${escapeHtml(settingsNavSearchQuery)}" autocomplete="off" ${saving ? "disabled" : ""} />
+                    ${settingsNavSearchQuery ? `<button id="settings-search-clear-btn" class="wx-search-clear" type="button" aria-label="${tHtml("清除搜索")}">×</button>` : ""}
+                  </div>
+                </div>
+                <div class="orca-set-nav-scroll">
+                  ${navHtml || `<div style="padding:12px 10px;font-size:12px;color:var(--dh-text-muted);">${tHtml("未找到匹配分类")}</div>`}
+                </div>
                 <div class="settings-nav-footer">
                   <button id="settings-github-btn" class="settings-nav-link" type="button" title="${tHtml("GitHub 开源仓库")}">
                     <span class="settings-nav-link-icon">${ICON_GITHUB}</span>
@@ -13708,20 +13848,36 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   </button>
                 </div>
               </aside>
-              <div class="settings-content-col">
-                <div class="settings-content-head">
-                  <span>${escapeHtml(activeTabObj.label)}</span>
-                  <button id="settings-close-x-btn" class="ghost-icon-btn modal-close-x" type="button" aria-label="${tHtml("关闭")}" title="${tHtml("关闭")}" ${saving ? "disabled" : ""}>${ICON_WIN_CLOSE}</button>
-                </div>
+              <div class="orca-set-main settings-content-col">
+                <header class="orca-set-header">
+                  <div class="orca-bc">
+                    <span>${tHtml("设置")}</span>
+                    ${activeMeta.group ? `${DESKTOP_SETTINGS_ICONS.chevronRight}<span>${escapeHtml(t(activeMeta.group))}</span>` : ""}
+                    ${DESKTOP_SETTINGS_ICONS.chevronRight}
+                    <span class="orca-bc-cur">${escapeHtml(activeTabObj.label)}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                    <span class="orca-host-scope">${DESKTOP_SETTINGS_ICONS.host}<span>${escapeHtml(hostLabel)}</span></span>
+                    <button id="settings-close-x-btn" class="ghost-icon-btn modal-close-x" type="button" aria-label="${tHtml("关闭")}" title="${tHtml("关闭")}" ${saving ? "disabled" : ""}>${ICON_WIN_CLOSE}</button>
+                  </div>
+                </header>
                 <div class="settings-tab-body" role="tabpanel">
-                  ${tabBodyHtml}
+                  <div class="orca-set-sheet">
+                    <div class="orca-sec-head">
+                      <h2 class="orca-sec-title">${escapeHtml(activeTabObj.label)}</h2>
+                      <p class="orca-sec-desc">${escapeHtml(t(activeMeta.desc))}</p>
+                    </div>
+                    ${tabBodyHtml}
+                    ${modal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div>` : ""}
+                  </div>
                 </div>
-                ${modal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div>` : ""}
-                <div class="settings-content-footer">
-                  <span class="modal-hint">${tHtml("外观与主题即时生效；其余选项点「保存」应用")}</span>
-                  <div style="display:flex;gap:8px;flex-shrink:0;">
-                    <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("关闭")}</button>
-                    <button id="modal-confirm-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : t("保存")}</button>
+                <div class="orca-set-footer">
+                  <div class="orca-set-footer-inner">
+                    <span class="modal-hint">${tHtml("外观与主题即时生效；其余选项点「保存」应用")}</span>
+                    <div style="display:flex;gap:8px;flex-shrink:0;">
+                      <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("关闭")}</button>
+                      <button id="modal-confirm-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : t("保存")}</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -21115,6 +21271,7 @@ function render(): void {
     "mobile-messages-search",
     "mobile-contact-search",
     "desktop-search-input",
+    "settings-search-input",
     "fp-split-list-search",
     "custom-site-name",
     "custom-site-short",
@@ -21340,6 +21497,7 @@ function render(): void {
               : ""
           }
         </div>
+        ${renderDesktopStatusBar(snapshot)}
         ${renderDesktopControlFloatingBar()}
         ${renderDesktopNoticeToast(snapshot)}
         ${renderDownloadToast()}
@@ -21352,51 +21510,7 @@ function render(): void {
 
   bindEvents(snapshot, provider);
   if (!isMobilePlatform(snapshot.platform)) {
-    if (!isLiquidPerfMode()) ensureGooFilter();
-    attachLiquidLens(
-      document.querySelector<HTMLElement>(".wx-left-rail .wx-rail-nav"),
-      "rail-ai",
-      {
-        axis: "y",
-        goo: true,
-        itemSelector: ".wx-rail-btn",
-        activeSelector: ".wx-rail-btn.active",
-        iconSelector: ".wx-rail-icon",
-        onSelect: (el) => el.click(),
-      }
-    );
-    attachLiquidLens(
-      document.querySelector<HTMLElement>(".wx-split-right-rail .wx-rail-nav"),
-      "rail-social-split",
-      {
-        axis: "y",
-        goo: true,
-        itemSelector: ".wx-rail-btn",
-        activeSelector: ".wx-rail-btn.active",
-        iconSelector: ".wx-rail-icon",
-        onSelect: (el) => el.click(),
-      }
-    );
-    attachLiquidLens(
-      document.querySelector<HTMLElement>(".glass-seg-pill[data-lg-lens='theme-seg']"),
-      "theme-seg",
-      {
-        axis: "x",
-        goo: false,
-        itemSelector: ".glass-seg-btn",
-        activeSelector: ".glass-seg-btn.active",
-        onSelect: (el) => el.click(),
-      }
-    );
-    attachLiquidLens(document.querySelector<HTMLElement>(".settings-nav-col"), "settings-nav", {
-      axis: "y",
-      goo: false,
-      itemSelector: ".settings-nav-item",
-      activeSelector: ".settings-nav-item.active",
-      iconSelector: ".settings-nav-dot",
-      onSelect: (el) => el.click(),
-    });
-    if (shouldAnimateModal && modal.kind !== "none") {
+    if (shouldAnimateModal && modal.kind !== "none" && modal.kind !== "settings") {
       const cardEl = document.querySelector<HTMLElement>(".wx-desktop > .inline-modal .modal-card");
       animateModalMorphOpen(cardEl, lastModalTriggerRect);
     }
@@ -22449,6 +22563,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     btn.addEventListener("click", () => {
       const next = btn.dataset.desktopTab as DesktopTab | undefined;
       if (!next) return;
+      if (modal.kind === "settings" && !modal.saving) {
+        void setModal({ kind: "none" });
+      }
       trackFeature(`tab.${next}`);
       changeDesktopTab(next);
       desktopRailAiPage = 0;
@@ -25829,6 +25946,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   async function openSettingsModal(initialTab: SettingsTab = "general"): Promise<void> {
     if (modal.kind !== "none") return;
+    settingsNavSearchQuery = "";
     const bridgeCfg = state.settings.browserBridge;
     const cu = state.settings.computerUse;
     const lm = state.settings.localMcp;
@@ -26059,6 +26177,26 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelectorAll<HTMLElement>("[data-open-broadcast-settings]").forEach((btn) => {
     btn.addEventListener("click", () => {
       void openSettingsModal("broadcast");
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-open-settings-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.openSettingsTab as SettingsTab | undefined;
+      if (tab) void openSettingsModal(tab);
+    });
+  });
+  document.querySelector<HTMLInputElement>("#settings-search-input")?.addEventListener("input", (ev) => {
+    settingsNavSearchQuery = (ev.currentTarget as HTMLInputElement).value;
+    rerenderPreservingScroll();
+  });
+  document.querySelector("#settings-search-clear-btn")?.addEventListener("click", () => {
+    settingsNavSearchQuery = "";
+    rerenderPreservingScroll();
+    document.querySelector<HTMLInputElement>("#settings-search-input")?.focus({ preventScroll: true });
+  });
+  document.querySelectorAll<HTMLElement>("[data-settings-close]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelector<HTMLButtonElement>("#modal-cancel-btn")?.click();
     });
   });
 
