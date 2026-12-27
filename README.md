@@ -1,57 +1,66 @@
-# 叠号 · iOS 前端重做 Fork（Multi-Agent Account Manager）
+# 叠号 · 桌面与 iOS 改版
 
-> [!NOTE]
-> **Fork 说明**：本仓库基于上游开源项目 [`ldjx7/multi-agent-account-manager`](https://github.com/ldjx7/multi-agent-account-manager)（[Apache-2.0](LICENSE)）创建，**独立重做了 iOS 端前端界面与原生交互体验**（非上游官方发行版）。
-> 上游的 Rust 核心后端、安全与 IPC 边界、多协议会话、端到端加密同步、内置代理池以及 macOS / Windows / Android 端代码均保持原样保留；本 Fork 的 iOS 重构代码位于 `feat/ios-orca-v9-ui` 分支。
+把 Muse、Dot、Cue 等平台的账号放进一本通讯录。可以单独聊，也可以拉进同一个群，让不同的 AI 一起做事。
 
-### iOS 端独立重做亮点
+**[下载 macOS 和 iOS 版](https://github.com/sabercomo/multi-agent-account-manager/releases)**　·　[桌面源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui)　·　[iOS 源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-ui)　·　[上游项目](https://github.com/ldjx7/multi-agent-account-manager)
 
-- **原生 UIKit 底栏（Liquid Glass）**：通过原生 `UITabBarController` 驱动底部导航栏，支持在「更多」里自由拖拽调整顺序并实时同步到底栏。
-- **原生手感拖拽重排（浮起 + FLIP 避让 + 落座）**：「选择平台 / 平台显示与排序」与「更多」自适应半屏弹层统一采用两组直拖，拖起时卡片实体浮起带柔和投影，邻行通过 FLIP 实时让位，跨组时卡片高度同步伸缩，松手弹簧落座。
-- **消息与联系人**：消息页顶部搜索，支持按未读筛选、批量标为已读或仅从本机列表移除会话。账号多选、按状态选择、移至分组与删除统一放在「联系人」。
-- **多模型群聊**：点右上角「…」进入群聊信息，按成员或正文查找聊天记录，点结果定位原消息。点群名看本轮进度，输入区可点名或切换协作模式。
-- **全量 InsetGrouped 表单与设置页**：新增/编辑账号拆分为原生二级选择页（平台、出口节点、时区、高级代理与 Cookie）；设置页 4 分组 + 5 个二级设置页即时持久化，完整支持深浅色、安全区与键盘视口适配。
-- **安装包**：[查看已发布版本](https://github.com/sabercomo/multi-agent-account-manager/releases)。iOS 的 `account-manager-ios-unsigned.ipa` 需要自行签名，下载前请核对版本说明。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/desktop-t3/desktop-dark.png">
+  <img src="docs/desktop-t3/desktop-light.png" alt="叠号桌面版：Muse、Dot 和 Cue 在同一场群聊里策划一期城市声音播客" width="100%">
+</picture>
 
-### iOS v12 界面与交互
+<sub>示例：用三个账号一起策划一期播客。下方所有演示均使用虚拟账号和示例对话。　<a href="docs/desktop-t3/desktop-light.png">浅色大图</a> · <a href="docs/desktop-t3/desktop-dark.png">深色大图</a></sub>
 
-> 以下为 iPhone 17 标准版（iOS 26.3）模拟器实录与截图，使用独立测试账号和示例消息。动图已剪辑并加速。
+## 桌面版 · 排序和添加账号
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/ios-redesign/v12/group-search.gif" alt="群聊：查找聊天记录并定位原消息" width="260" /><br/>
-      <sub><b>群聊：查找聊天记录并定位原消息</b></sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/ios-redesign/v12/contact-grouping.gif" alt="联系人：多选账号并移至分组" width="260" /><br/>
-      <sub><b>联系人：多选账号并移至分组</b></sub>
-    </td>
-  </tr>
-</table>
+长按左侧图标或通讯录里的平台名称，就能拖动排序。两处顺序一致，重启后保留。暂不支持的平台灰显在末尾。
 
-<table>
-  <tr>
-    <td align="center"><img src="docs/ios-redesign/v12/messages.png" alt="消息列表" width="190" /><br/><sub>消息列表</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/group-chat.png" alt="多模型群聊" width="190" /><br/><sub>多模型群聊</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/group-info.png" alt="群聊信息" width="190" /><br/><sub>群聊信息</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/search.png" alt="查找聊天记录" width="190" /><br/><sub>查找聊天记录</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/ios-redesign/v12/contacts.png" alt="联系人与额度" width="190" /><br/><sub>联系人与额度</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/selection.png" alt="多选账号" width="190" /><br/><sub>多选账号</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/move.png" alt="移至分组" width="190" /><br/><sub>移至分组</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/groups.png" alt="自定义分组" width="190" /><br/><sub>自定义分组</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/ios-redesign/v12/messages-dark.png" alt="消息 · 深色" width="190" /><br/><sub>消息 · 深色</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/chat-dark.png" alt="群聊 · 深色" width="190" /><br/><sub>群聊 · 深色</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/tools-dark.png" alt="群聊工具 · 深色" width="190" /><br/><sub>群聊工具 · 深色</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/selection-dark.png" alt="多选账号 · 深色" width="190" /><br/><sub>多选账号 · 深色</sub></td>
-  </tr>
-</table>
+点通讯录右上角的 **＋** 选择平台，填好备注和分组就能继续登录。需要单独的代理或时区时，再展开「网络与登录选项」。
 
----
+![拖动 Dot 图标、在通讯录调整 Muse 的顺序，再从加号添加一个 Muse 账号](docs/desktop-t3/desktop-flow.gif)
+
+<sub>桌面前端实录 · 可查看 <a href="docs/desktop-t3/platforms-light.png">选择平台</a> 和 <a href="docs/desktop-t3/add-dark.png">填写账号信息</a>。macOS 可单独切换侧栏毛玻璃与实色。</sub>
+
+## iOS · 消息、联系人和群聊
+
+在「消息」里筛选未读，在「联系人」里多选账号、调整分组。想找一条群消息时，可以按成员或正文搜索，点结果回到原文。
+
+<p align="center">
+  <img src="docs/ios-redesign/v12/messages.png" width="30%" alt="iPhone 17 消息列表">
+  &nbsp;
+  <img src="docs/ios-redesign/v12/contacts.png" width="30%" alt="iPhone 17 联系人和额度">
+  &nbsp;
+  <img src="docs/ios-redesign/v12/chat-dark.png" width="30%" alt="iPhone 17 深色群聊">
+</p>
+
+<details>
+<summary>查看 iPhone 17 操作动图和更多截图</summary>
+
+<p align="center">
+  <img src="docs/ios-redesign/v12/group-search.gif" width="40%" alt="查找聊天记录并定位原消息">
+  &nbsp;
+  <img src="docs/ios-redesign/v12/contact-grouping.gif" width="40%" alt="多选账号并移至分组">
+</p>
+<p align="center">
+  <img src="docs/ios-redesign/v12/group-chat.png" width="23%" alt="多模型群聊">
+  <img src="docs/ios-redesign/v12/group-info.png" width="23%" alt="群聊信息">
+  <img src="docs/ios-redesign/v12/search.png" width="23%" alt="查找聊天记录">
+  <img src="docs/ios-redesign/v12/selection-dark.png" width="23%" alt="联系人多选">
+</p>
+<sub>iOS v12 · iPhone 17 标准版，iOS 26.3 模拟器。动图已剪辑并加速。</sub>
+</details>
+
+## 下载前请看
+
+- **macOS**：Apple Silicon，macOS 13 起。解压 ZIP 后使用「叠号 T3」。使用独立数据目录，不会自动导入官方版的账号。仅本地签名，未经 Apple 公证。
+- **iOS**：iOS 16 起。IPA 需自行签名，与上游使用相同的 Bundle ID，覆盖安装前请先备份。
+- **Windows**：桌面改版源码在 [桌面分支](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui)，本次未提供 Windows 安装包。
+
+这是基于 [ldjx7/multi-agent-account-manager](https://github.com/ldjx7/multi-agent-account-manager) 的独立改版，并非上游官方发行版。采用 [Apache-2.0](LICENSE) 许可。各端构建来源与 SHA-256 请查看 [Releases](https://github.com/sabercomo/multi-agent-account-manager/releases)。
+
+
+<details>
+<summary>上游项目原说明、使用教程与开发文档</summary>
 
 ## 以下为上游原项目说明 · 叠号（Multi-Agent Account Manager）
 
@@ -201,3 +210,5 @@ cd sync-server-cf && npx wrangler deploy
 
 - 参考项目：[qybaihe/botark](https://github.com/qybaihe/botark)（原生协议思路）、[Resinat/Resin](https://github.com/Resinat/Resin)（粘性代理路由）。
 - 基于 [Apache-2.0](LICENSE) 开源，感谢 [LINUX DO](https://linux.do/) 社区。Releases 同时提供官方版与纯开源社区版（`account-manager-community-*`）；构建差异、网络请求清单及校验方式见 [PRIVACY.md](PRIVACY.md)。
+
+</details>

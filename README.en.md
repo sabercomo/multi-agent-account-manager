@@ -1,56 +1,65 @@
-# Multi-Agent Account Manager (Diehao) — iOS Frontend Redesign Fork
+# Diehao · Desktop and iOS
 
-> [!NOTE]
-> **Fork Notice**: This repository is a personal fork of [`ldjx7/multi-agent-account-manager`](https://github.com/ldjx7/multi-agent-account-manager) ([Apache-2.0](LICENSE)) with a **redesigned iOS frontend UI and native interaction layer** (unofficial community fork).
-> All upstream Rust backend logic, security/IPC boundaries, protocol handlers, encrypted sync, proxy pool, and desktop/Android implementations remain intact. The iOS redesign lives on branch `feat/ios-orca-v9-ui`.
+Keep your Muse, Dot, Cue and other AI accounts in one contact list. Chat with one at a time, or invite several into a group to work together.
 
-### iOS Redesign Highlights
+**[Download for macOS and iOS](https://github.com/sabercomo/multi-agent-account-manager/releases)** · [Desktop source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui) · [iOS source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-ui) · [Upstream project](https://github.com/ldjx7/multi-agent-account-manager)
 
-- **Native UIKit Tab Bar (iOS 26 Liquid Glass)**: Dynamic `UITabBarController` synced with web routes, customizable via drag-to-reorder in the adaptive "More" half-sheet.
-- **Native-Feel Drag-to-Reorder (Lift + FLIP + Settle)**: Direct two-group cross-section drag in both Platform Picker and the "More" sheet with elevated card shadows, live FLIP sibling displacement, synchronized card height transitions, and smooth landing settle.
-- **Messages and Contacts**: Search above the conversation list. Select chats to mark them as read or remove them from the local list without deleting history. Select accounts in Contacts to filter by status, move them to a group, or delete them.
-- **Multi-model group chat**: Tap **…** to search by sender or message text, then jump to the original message. Tap the group name for progress, or use the composer to mention members and change collaboration modes.
-- **Downloads**: See [published releases](https://github.com/sabercomo/multi-agent-account-manager/releases) for version details. The iOS package, `account-manager-ios-unsigned.ipa`, requires signing before installation.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/desktop-t3/desktop-dark.png">
+  <img src="docs/desktop-t3/desktop-light.png" alt="Muse, Dot and Cue planning a podcast about the sounds of the city in a desktop group chat" width="100%">
+</picture>
 
-### iOS v12 in action
+<sub>Three accounts plan a podcast together. All demos use fictional accounts and conversations. <a href="docs/desktop-t3/desktop-light.png">Light screenshot</a> · <a href="docs/desktop-t3/desktop-dark.png">Dark screenshot</a></sub>
 
-> Recorded on the iPhone 17 simulator running iOS 26.3 with synthetic accounts and messages. Both clips are trimmed and sped up.
+## Desktop · Reorder platforms and add accounts
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/ios-redesign/v12/group-search.gif" alt="Group chat: search and jump to a message" width="260" /><br/>
-      <sub><b>Group chat: search and jump to a message</b></sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/ios-redesign/v12/contact-grouping.gif" alt="Contacts: select accounts and move them to a group" width="260" /><br/>
-      <sub><b>Contacts: select accounts and move them to a group</b></sub>
-    </td>
-  </tr>
-</table>
+Press and hold a sidebar icon or a platform name in Contacts, then drag to reorder. Both lists stay in sync across restarts. Unavailable platforms appear in gray at the bottom.
 
-<table>
-  <tr>
-    <td align="center"><img src="docs/ios-redesign/v12/messages.png" alt="Messages" width="190" /><br/><sub>Messages</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/group-chat.png" alt="Group chat" width="190" /><br/><sub>Group chat</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/group-info.png" alt="Group info" width="190" /><br/><sub>Group info</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/search.png" alt="Message search" width="190" /><br/><sub>Message search</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/ios-redesign/v12/contacts.png" alt="Contacts and quotas" width="190" /><br/><sub>Contacts and quotas</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/selection.png" alt="Selecting accounts" width="190" /><br/><sub>Selecting accounts</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/move.png" alt="Move to a group" width="190" /><br/><sub>Move to a group</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/groups.png" alt="Custom groups" width="190" /><br/><sub>Custom groups</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/ios-redesign/v12/messages-dark.png" alt="Messages · Dark" width="190" /><br/><sub>Messages · Dark</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/chat-dark.png" alt="Group chat · Dark" width="190" /><br/><sub>Group chat · Dark</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/tools-dark.png" alt="Chat tools · Dark" width="190" /><br/><sub>Chat tools · Dark</sub></td>
-    <td align="center"><img src="docs/ios-redesign/v12/selection-dark.png" alt="Selection · Dark" width="190" /><br/><sub>Selection · Dark</sub></td>
-  </tr>
-</table>
+Click **+** in Contacts to choose a platform, add a name and group, then sign in. Expand “Network and sign-in” to configure a proxy or time zone.
 
----
+![Move Dot in the sidebar, reorder Muse in Contacts and add a Muse account](docs/desktop-t3/desktop-flow.gif)
+
+<sub>Desktop frontend recording · <a href="docs/desktop-t3/platforms-light.png">Choose a platform</a> · <a href="docs/desktop-t3/add-dark.png">Account details</a>. On macOS, switch between a translucent and a solid sidebar.</sub>
+
+## iOS · Messages, contacts and group chat
+
+Filter unread conversations in Messages, then select and regroup accounts in Contacts. Search a group by member or message text and tap a result to jump to the original message.
+
+<p align="center">
+  <img src="docs/ios-redesign/v12/messages.png" width="30%" alt="Messages on iPhone 17">
+  &nbsp;
+  <img src="docs/ios-redesign/v12/contacts.png" width="30%" alt="Contacts and quotas">
+  &nbsp;
+  <img src="docs/ios-redesign/v12/chat-dark.png" width="30%" alt="Group chat in dark mode">
+</p>
+
+<details>
+<summary>iPhone 17 recordings and more screenshots</summary>
+
+<p align="center">
+  <img src="docs/ios-redesign/v12/group-search.gif" width="40%" alt="Search and locate a message">
+  &nbsp;
+  <img src="docs/ios-redesign/v12/contact-grouping.gif" width="40%" alt="Move selected accounts to a group">
+</p>
+<p align="center">
+  <img src="docs/ios-redesign/v12/group-chat.png" width="23%" alt="Group chat">
+  <img src="docs/ios-redesign/v12/group-info.png" width="23%" alt="Group details">
+  <img src="docs/ios-redesign/v12/search.png" width="23%" alt="Search results">
+  <img src="docs/ios-redesign/v12/selection-dark.png" width="23%" alt="Multiple selection">
+</p>
+<sub>iOS v12 · iPhone 17 simulator, iOS 26.3. Recordings are trimmed and sped up.</sub>
+</details>
+
+## Before installing
+
+- **macOS**: Apple Silicon, macOS 13 or later. Extract the ZIP and open 叠号 T3. The app uses a separate data directory and does not automatically import accounts from the upstream app. Ad hoc signed, not notarized by Apple.
+- **iOS**: iOS 16 or later. Sign the IPA yourself. It shares the upstream bundle ID, so back up your data before replacing an existing installation.
+- **Windows**: The shared UI is on the [desktop branch](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui). This release does not include a Windows installer.
+
+This is an independent fork of [ldjx7/multi-agent-account-manager](https://github.com/ldjx7/multi-agent-account-manager), not an official upstream release. Licensed under [Apache-2.0](LICENSE). See [Releases](https://github.com/sabercomo/multi-agent-account-manager/releases) for source commits and SHA-256 checksums.
+
+<details>
+<summary>Upstream project, tutorials and development docs</summary>
 
 ## Upstream Project Documentation · Multi-Agent Account Manager (Diehao)
 
@@ -200,3 +209,5 @@ cd sync-server-cf && npx wrangler deploy
 
 - References: [qybaihe/botark](https://github.com/qybaihe/botark), [Resinat/Resin](https://github.com/Resinat/Resin).
 - Licensed under [Apache-2.0](LICENSE). Active in [LINUX DO](https://linux.do/). Releases provide both Official builds and pure open-source Community builds (`account-manager-community-*`); see [PRIVACY.md](PRIVACY.md) for build differences, outbound requests, and SHA-256 verification.
+
+</details>
