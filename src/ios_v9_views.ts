@@ -1,3 +1,4 @@
+import { lakeArt, iosFilterActions, iosPin } from "./ios_inbox";
 import type {
   AccountRecord,
   ExternalAgentRecord,
@@ -883,12 +884,17 @@ export function renderIosChatTrayPanel(opts: {
 }): string {
   if (!opts.open) return "";
   const tr = (zh: string, en: string) => (opts.english ? en : zh);
-  const items = [
+  const items: {action:string;label:string;icon:string}[] = [
     { action: "img", label: tr("图片", "Photos"), icon: IOS_ICONS.photo },
     { action: "file", label: tr("文件", "Files"), icon: IOS_ICONS.folder },
     { action: "template", label: tr("Prompt 模板", "Templates"), icon: IOS_ICONS.sparkles },
     { action: "note", label: tr("记入笔记", "Save Note"), icon: IOS_ICONS.note },
   ];
+  if(opts.mode==="group"){
+    items[2].label=tr("模板","Prompts");
+    items[3].label=tr("笔记","Notes");
+    items.push({action:"tasks",label:tr("任务","Tasks"),icon:iosFilterActions});
+  }
   return `
     <div class="chat-tray-panel" role="region" aria-label="${esc(tr("聊天功能面板", "Chat tools"))}">
       ${items
@@ -928,8 +934,24 @@ export function renderIosChatSettingsPage(opts: {
   key: string;
   pinned: boolean;
   english: boolean;
+  canPinRound?: boolean;
+  sharedFilesCount?: number;
+  knowledgeCount?: number;
+  memberAvatarGridHtml?: string;
+  confirmAction?: "new-topic" | "clear" | "delete" | null;
 }): string {
-  const { state, mode, key, pinned, english } = opts;
+  const {
+    state,
+    mode,
+    key,
+    pinned,
+    english,
+    canPinRound = false,
+    sharedFilesCount = 0,
+    knowledgeCount = 0,
+    memberAvatarGridHtml = "",
+    confirmAction = null,
+  } = opts;
   const tr = (zh: string, en: string) => (english ? en : zh);
   const isGroup = mode === "group";
   const grp: GroupChatRecord | undefined = isGroup
@@ -959,6 +981,100 @@ export function renderIosChatSettingsPage(opts: {
 
   const title = isGroup ? tr("群聊设置", "Group Settings") : tr("聊天设置", "Chat Settings");
 
+  let confirmOverlayHtml = "";
+  if (confirmAction === "new-topic" && isGroup) {
+    confirmOverlayHtml = `
+      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+        <div class="ios-as-card">
+          <div class="ios-as-head">
+            <div class="ios-as-title">${esc(tr("开启新话题", "Start New Topic"))}</div>
+            <div class="ios-as-msg">${esc(tr("选择新话题对共享上下文与历史消息的处理方式", "Choose how to handle shared context and messages"))}</div>
+          </div>
+          <button id="ios-cs-nt-keep-btn" class="ios-as-btn" type="button">${esc(tr("保留共享上下文", "Keep Shared Context"))}</button>
+          <button id="ios-cs-nt-clean-btn" class="ios-as-btn destructive" type="button">${esc(tr("全部清空并开新话题", "Clear All & Start Fresh"))}</button>
+        </div>
+        <div class="ios-as-card">
+          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
+        </div>
+      </div>
+    `;
+  } else if (confirmAction === "clear") {
+    confirmOverlayHtml = `
+      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+        <div class="ios-as-card">
+          <div class="ios-as-head">
+            <div class="ios-as-title">${esc(isGroup ? tr("清空群聊记录", "Clear Group Messages") : tr("清空聊天记录", "Clear Messages"))}</div>
+            <div class="ios-as-msg">${esc(tr("清空后本地对话记录将无法恢复，群成员与知识库不受影响。", "Local messages will be permanently removed. Members and knowledge base remain intact."))}</div>
+          </div>
+          <button id="ios-cs-clear-confirm-btn" class="ios-as-btn destructive" type="button">${esc(tr("确认清空", "Clear Messages"))}</button>
+        </div>
+        <div class="ios-as-card">
+          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
+        </div>
+      </div>
+    `;
+  } else if (confirmAction === "delete" && isGroup && grp) {
+    confirmOverlayHtml = `
+      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+        <div class="ios-as-card">
+          <div class="ios-as-head">
+            <div class="ios-as-title">${esc(tr("删除群聊", "Delete Group"))}</div>
+            <div class="ios-as-msg">${esc(tr(`确认删除「${grp.name}」？删除后将移除该群聊及其本地记录，账号本身不受影响。`, `Delete "${grp.name}"? Local messages will be removed; accounts are unaffected.`))}</div>
+          </div>
+          <button id="ios-cs-delete-confirm-btn" class="ios-as-btn destructive" type="button">${esc(tr("删除群聊", "Delete Group"))}</button>
+        </div>
+        <div class="ios-as-card">
+          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (grp) {
+    const row=(id:string,icon:string,text:string,detail="",disabled=false)=>`
+      <button type="button" class="ios-row" id="${id}" ${disabled?"disabled":""}>
+        <span class="ios-row-icon mono">${icon}</span><span class="ios-row-body"><span class="ios-row-title">${esc(text)}</span></span>
+        ${detail?`<span class="ios-row-detail">${esc(detail)}</span>`:""}${IOS_ICONS.chevron}
+      </button>`;
+    const workflow=grp.workflowMode==="review"?tr("交叉评审","Review"):grp.workflowMode==="a2a_relay"?tr("A2A 接力","Relay"):grp.workflowMode==="commander"?tr("指挥官","Commander"):tr("并行回答","Parallel");
+    return `<div class="ios-pushed-backdrop"></div>
+      <div id="ios-chat-settings-page" class="ios-pushed-page im-info" role="dialog" aria-modal="true" aria-label="${esc(tr("群聊信息","Group info"))}">
+        ${renderIosNavbar({title:tr("群聊信息","Group info"),backLabel:tr("群聊","Back"),backId:"ios-chat-settings-back-btn",inlineFixed:true,
+          rightHtml:`<button class="ios-nav-btn" type="button" id="ios-cs-edit-group-btn" data-cs-group-id="${esc(key)}">${esc(tr("编辑","Edit"))}</button>`})}
+        <div class="ios-scroll">
+          <div class="im-profile">${lakeArt}${memberAvatarGridHtml}<strong>${esc(grp.name)}</strong>
+            <span>${grp.members.length} ${esc(tr("位成员","members"))}</span>
+          </div>
+          <div class="ios-section"><div class="ios-group">
+            ${row("im-history",IOS_ICONS.search,tr("查找聊天记录","Search messages"))}
+            <div class="ios-row static"><span class="ios-row-icon mono">${iosPin}</span>
+              <div class="ios-row-body"><div class="ios-row-title">${esc(tr("置顶聊天","Pin chat"))}</div></div>
+              <button type="button" id="ios-cs-pin-toggle" class="ios-switch ${pinned?"on":""}" role="switch" aria-label="${esc(tr("置顶聊天","Pin chat"))}" aria-checked="${pinned}"></button>
+            </div>
+          </div></div>
+          <div class="ios-section">
+            <div class="ios-section-header">${esc(tr("群协作","Collaboration"))}</div>
+            <div class="ios-group">
+              ${row("im-collab",IOS_ICONS.users,tr("协作模式","Mode"),workflow)}
+              ${row("im-tasks",iosFilterActions,tr("协作任务","Tasks"))}
+              ${row("ios-cs-files-btn",IOS_ICONS.folder,tr("群文件","Group files"),sharedFilesCount?String(sharedFilesCount):"")}
+              ${row("ios-cs-knowledge-btn",IOS_ICONS.note,tr("群知识库与技能","Knowledge & skills"),knowledgeCount?String(knowledgeCount):"")}
+            </div>
+          </div>
+          <div class="ios-section"><div class="ios-section-header">${esc(tr("会话管理","Conversation"))}</div>
+            <div class="ios-group">
+              ${row("ios-cs-new-topic-btn",IOS_ICONS.plus,tr("开启新话题","New topic"))}
+              ${canPinRound ? row("ios-cs-pin-round-btn",IOS_ICONS.sparkles,tr("保存本轮结论","Save conclusion")) : ""}
+              ${row("ios-cs-export-md-btn",IOS_ICONS.fileLock,tr("导出 Markdown","Export Markdown"),"",!messages.length)}
+            </div>
+          </div>
+          <div class="ios-section"><div class="ios-group">
+            <button id="ios-cs-clear-btn" class="ios-row no-icon ios-row-danger" type="button" ${!messages.length?"disabled":""}>${esc(tr("清空聊天记录","Clear messages"))}</button>
+            <button id="ios-cs-delete-group-btn" class="ios-row no-icon ios-row-danger" type="button">${esc(tr("删除群聊","Delete group"))}</button>
+          </div></div>
+        </div>${confirmOverlayHtml}
+      </div>`;
+  }
   return `
     <div class="ios-pushed-backdrop"></div>
     <div id="ios-chat-settings-page" class="ios-pushed-page" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -995,22 +1111,8 @@ export function renderIosChatSettingsPage(opts: {
                   }
                 </div>
               </div>`
-            : isGroup && grp
-              ? `<div class="ios-section">
-                  <div class="ios-section-header"><span>${esc(tr(`群成员（${grp.members.length} 位）`, `${grp.members.length} members`))}</span></div>
-                  <div class="ios-group">
-                    <button id="ios-cs-edit-group-btn" class="ios-row no-icon" type="button" data-cs-group-id="${esc(grp.id)}">
-                      <div class="ios-row-body">
-                        <div class="ios-row-title">${esc(grp.name)}</div>
-                        <div class="ios-row-sub">${esc(tr("点击编辑群名称与成员", "Edit group name and members"))}</div>
-                      </div>
-                      ${IOS_ICONS.chevron}
-                    </button>
-                  </div>
-                </div>`
-              : ""
+            : ""
         }
-
         <div class="ios-section">
           <div class="ios-section-header"><span>${esc(tr("聊天内容", "Shared Media"))}</span></div>
           <div class="ios-group">
@@ -1046,9 +1148,10 @@ export function renderIosChatSettingsPage(opts: {
               <div class="ios-row-body"><div class="ios-row-title">${esc(isGroup ? tr("清空群聊记录", "Clear Group Messages") : tr("清空聊天记录", "Clear Messages"))}</div></div>
               <span class="ios-row-detail tnum">${messages.length}</span>
             </button>
-          </div>
+                      </div>
         </div>
       </div>
+      ${confirmOverlayHtml}
     </div>
   `;
 }
@@ -1077,7 +1180,7 @@ export function renderIosChatMediaPage(opts: {
     <div id="ios-chat-media-page" class="ios-pushed-page" role="dialog" aria-modal="true" aria-label="${esc(tr("图片与文件", "Images & Files"))}">
       ${renderIosNavbar({
         title: tr("图片与文件", "Images & Files"),
-        backLabel: isGroup ? tr("群聊设置", "Group Settings") : tr("聊天设置", "Chat Settings"),
+        backLabel: isGroup ? tr("返回", "Back") : tr("聊天设置", "Chat Settings"),
         backId: "ios-chat-media-back-btn",
         inlineFixed: true,
       })}

@@ -52,6 +52,8 @@ if (typeof window !== "undefined") {
 }
 import "./styles.css";
 import "./ios_redesign.css";
+import "./ios_inbox.css";
+import { lakeArt, iosFace, iosInboxNav, iosSelectionBar, iosCheck, iosInboxRow, iosHistoryResults, iosRowTime } from "./ios_inbox";
 import {
   IOS_ACCENT_PRESETS,
   IOS_DEFAULT_OVERFLOW_TABS,
@@ -2186,8 +2188,8 @@ function reconcileUnreadCounts(state: ManagerSnapshot | null): void {
 function totalUnreadCount(): number {
   reconcileUnreadCounts(snapshot);
   let sum = 0;
-  for (const v of Object.values(unreadCountsMap)) {
-    sum += v;
+  for (const [key, v] of Object.entries(unreadCountsMap)) {
+    if (snapshot?.platform !== "ios" || !iosRemoved.has(key)) sum += v;
   }
   return sum;
 }
@@ -2200,6 +2202,7 @@ function clearUnreadForTarget(key: string): boolean {
 }
 
 function incrementUnreadForTarget(key: string): void {
+  if (snapshot?.platform === "ios") restoreIosChat(key);
   unreadCountsMap[key] = (unreadCountsMap[key] ?? 0) + 1;
   saveUnreadCountsMap();
 }
@@ -3195,6 +3198,11 @@ type MobileTab = "messages" | "contacts" | "me";
 let mobileTab: MobileTab = "messages";
 let iosActiveRootTab: IosRootTabId = "messages";
 function setMobileRootTab(next: MobileTab): void {
+  if (next !== mobileTab && snapshot?.platform === "ios") {
+    if (chatMultiSelectMode) exitChatMultiSelectMode();
+    iosChatSelection = null;
+    iosRemoveChats = false;
+  }
   mobileTab = next;
   iosActiveRootTab = next;
 }
@@ -3326,6 +3334,67 @@ function renderIosPlatformOrcaSections(
 
 const iosMsgCollapsedGroups = new Set<string>();
 const iosContactsCollapsedSections = new Set<string>();
+let iosContactsGroupMode: "platform" | "custom" = "platform";
+let pendingIosGroupCollabSheetHtml = "";
+let iosChatSelection: Set<string> | null = null;
+let iosRemoveChats = false;
+let iosMoveGroup: string | null = null;
+let iosHistoryQuery: string | null = null;
+
+// Removal affects only this device's inbox. Never use a clear/delete IPC for it.
+let iosHiddenLoaded = false;
+const iosHiddenKey = "maam_ios_inbox_hidden_v1";
+const iosRemoved = new Map<string, number>();
+function saveIosRemoved(): void {
+  try { localStorage.setItem(iosHiddenKey, JSON.stringify([...iosRemoved])); } catch { /* session only */ }
+}
+function restoreIosChat(key: string): void {
+  if (iosRemoved.delete(key)) saveIosRemoved();
+}
+function iosChatHidden(key: string, lastMessage: number): boolean {
+  const removed = iosRemoved.get(key);
+  if (removed === undefined) return false;
+  if (lastMessage <= removed) return true;
+  restoreIosChat(key);
+  return false;
+}
+function iosAccountFace(state: ManagerSnapshot, a: AccountRecord, badge = false): string {
+  const provider = state.providers.find(p => p.id === a.providerId);
+  const logo = badge && provider && (a.providerId !== "dot" || a.avatarUrl) ? renderProviderLogo(provider, "im-brand") : "";
+  return iosFace(a.uuid, resolveAccountAvatarUrl(a), logo);
+}
+function iosMemberFace(state: ManagerSnapshot, key: AccountKey): string {
+  const meta = resolveMemberMeta(state, key);
+  return meta.acc ? iosAccountFace(state, meta.acc) : iosFace(key.uuid, meta.ext?.avatarUrl);
+}
+function iosTeam(state: ManagerSnapshot, group: GroupChatRecord, stack = false): string {
+  const members = group.members.slice(0,4);
+  return `<span class="${stack ? "im-stack" : "im-team"}" data-n="${members.length}">${members.map(m=>iosMemberFace(state,m)).join("") || IOS_ICONS.users}</span>`;
+}
+function iosSearchInput(id: string, value: string, placeholder: string): string {
+  return `<div class="im-search">${IOS_ICONS.search}<input type="search" id="${id}" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}">
+    <button type="button" id="${id}-clear" aria-label="${tHtml("清除搜索")}" ${value ? "" : "hidden"}>${IOS_ICONS.close}</button></div>`;
+}
+
+let iosGroupCollabSheetOpen = false;
+let iosBatchStatusSheetOpen = false;
+let iosContactKeys: string[] = [];
+let iosMsgSearchFocused = false;
+let lastNativeTabState: Record<string, unknown> | null = null;
+let iosChatSettingsConfirmAction: "new-topic" | "clear" | "delete" | null = null;
+let iosAccountLogoutConfirmOpen = false;
+let iosAccountRevokeConfirmDevice: { deviceId: string; deviceName: string } | null = null;
+let iosGroupEditProviderFilter = "all";
+let iosGroupEditDirtyGuardOpen = false;
+let iosGroupEditInitialSig = "";
+
+function computeGroupEditSig(nameDraft: string, selectedMembers: AccountKey[]): string {
+  const membersKey = selectedMembers
+    .map((m) => `${m.providerId}:${m.uuid}`)
+    .sort()
+    .join(",");
+  return `${nameDraft.trim()}|${membersKey}`;
+}
 
 function ensureIosTabLayoutLoaded(supportsProxy: boolean): void {
   if (!iosTabLayoutLoaded) {
@@ -3349,7 +3418,9 @@ function hasIosOverlayOpen(): boolean {
       iosProfileAccountKey ||
       iosMultiSelectPage ||
       iosChatSettingsOpen ||
-      iosChatMediaPage
+      iosChatMediaPage ||
+      iosGroupCollabSheetOpen ||
+      iosBatchStatusSheetOpen
   );
 }
 
@@ -3424,8 +3495,9 @@ function computeProxyPoolSig(m: Extract<ModalMode, { kind: "proxy-pool" }>): str
     nodes: m.accountNodeDraft,
   });
 }
-function syncNativeMobileTabs(state: object): void {
+function syncNativeMobileTabs(state: Record<string, unknown>): void {
   if (snapshot?.platform !== "ios") return;
+  lastNativeTabState = state;
   try {
     nativeTabWindow.webkit?.messageHandlers?.maamNativeTabs?.postMessage(state);
   } catch {
@@ -6764,9 +6836,36 @@ function renderWelfareTopbarChip(): string {
   return `<button id="topbar-welfare-btn" class="lg-topbar-chip welfare-chip ${modal.kind === "welfare" ? "active" : ""}" title="${escapeHtml(entry.text)}" type="button"><span>${escapeHtml(entry.text)}</span>${badgeHtml}</button>`;
 }
 
+function renderIosLowPriorityWelfareRow(): string {
+  const hasRound = hasActiveLotteryRound();
+  const myWins = getMyWinsList();
+  const unclaimed = getUnclaimedWinsCount();
+  if (!hasRound && unclaimed <= 0 && myWins.length === 0) return "";
+  const detailHtml =
+    unclaimed > 0
+      ? `<span class="ios-badge-pill">${tHtml("待领 {0}", unclaimed)}</span>`
+      : hasRound
+        ? `<span class="ios-row-detail">${tHtml("进行中")}</span>`
+        : `<span class="ios-row-detail tnum">${tHtml("{0} 条记录", myWins.length)}</span>`;
+  const btnId = hasRound ? "mobile-welfare-btn" : "mobile-my-wins-btn";
+  return `
+    <div class="ios-section ios-welfare-low-sec">
+      <div class="ios-group">
+        <button id="${btnId}" class="ios-row" type="button">
+          <span class="ios-row-icon mono">${IOS_ICONS.gift}</span>
+          <span class="ios-row-body"><span class="ios-row-title">${tHtml("福利与奖品")}</span></span>
+          ${detailHtml}
+          ${IOS_ICONS.chevron}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
 function renderMobileWelfareEntry(): string {
   const onIos = isIosPlatform(snapshot?.platform);
-  const spEntry = onIos ? null : getSponsorsEntryDisplay();
+  if (onIos) return "";
+  const spEntry = getSponsorsEntryDisplay();
   const wfEntry = getWelfareEntryDisplay();
   const loggedIn = Boolean(snapshot?.cloudAccount?.loggedIn);
   const myWins = getMyWinsList();
@@ -7962,6 +8061,73 @@ function exitChatMultiSelectMode(): void {
   chatSelectedAccountKeys.clear();
   chatMultiSelectConfirmDelete = false;
   chatMultiSelectDeleting = false;
+  iosMoveGroup = null;
+  iosBatchStatusSheetOpen = false;
+  iosContactKeys = [];
+}
+
+const iosStatuses = ["logged_out","authenticated","limited","proxy_error","ungrouped"] as const;
+
+function iosMatchingAccounts(state:ManagerSnapshot,status:string):string[] {
+  const visible = new Set(iosContactKeys);
+  return state.accounts.filter(a => {
+    if (!visible.has(proxyHealthKey(a.providerId,a.uuid))) return false;
+    switch(status) {
+      case "logged_out": case "authenticated": return a.authState === status;
+      case "limited": return resolveAccountPresence(state,a).state === "limited";
+      case "proxy_error": return parseAccountPageErrorDisplay(findAccountPageError(state,a)).isProxyError;
+      case "ungrouped": return !normalizeAccountGroupName(a.groupName);
+      default: return false;
+    }
+  }).map(a=>proxyHealthKey(a.providerId,a.uuid));
+}
+
+function renderIosSelectionSheet(state:ManagerSnapshot):string {
+  const n = chatSelectedAccountKeys.size;
+  const cancel = iosBatchStatusSheetOpen ? "ios-batch-status-cancel-btn" : chatMultiSelectConfirmDelete ? "chat-batch-delete-cancel" : "im-cancel";
+  const sheet = (title:string,detail:string,body:string)=>`<div class="ios-as-backdrop im-actions" id="ios-batch-status-backdrop" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
+    <div class="ios-as-card"><div class="ios-as-head"><div class="ios-as-title">${escapeHtml(title)}</div>${detail?`<div class="ios-as-msg">${escapeHtml(detail)}</div>`:""}</div>${body}</div>
+    <div class="ios-as-card"><button id="${cancel}" type="button" class="ios-as-btn cancel">${tHtml("取消")}</button></div></div>`;
+  if(iosRemoveChats && iosChatSelection) return sheet(t("从消息列表移除 {0} 个会话？",iosChatSelection.size),
+    t("账号、群聊和聊天记录都会保留。重新打开或收到新消息时，会话会再次显示。"),
+    `<button type="button" id="im-unlist" class="ios-as-btn destructive">${tHtml("从列表移除")}</button>`);
+  if(!chatMultiSelectMode || mobileTab !== "contacts") return "";
+  if(iosBatchStatusSheetOpen){
+    const labels=[t("需重新登录"),t("已登录"),t("已限额"),t("代理异常"),t("未分组")];
+    return sheet(t("按状态选择账号"), n?t("将替换当前选择"):"",iosStatuses.map((status,i)=>{
+      const num=iosMatchingAccounts(state,status).length;
+      return `<button type="button" class="ios-as-btn" data-ios-batch-status="${status}" ${!num?"disabled":""}>${escapeHtml(labels[i])}（${num}）</button>`;
+    }).join(""));
+  }
+  if (n && chatMultiSelectConfirmDelete) {
+    const names = state.accounts.filter(a=>chatSelectedAccountKeys.has(proxyHealthKey(a.providerId,a.uuid))).slice(0,3).map(a=>a.alias);
+    return sheet(t("删除 {0} 个账号？",n),t("{0} 将从叠号移除。",names.join("、")+(n>3?"…":"")),
+      `<button type="button" class="ios-as-btn destructive" id="chat-batch-delete-confirm">${tHtml("删除账号")}</button>`);
+  }
+  if (n && iosMoveGroup !== null) {
+    const names = collectAllAccountGroupNames(state);
+    const title = tHtml("移至分组");
+    return `<div class="v2-sheet-backdrop im-actions im-move" id="ios-batch-status-backdrop">
+      <div class="v2-sheet-panel" role="dialog" aria-modal="true" aria-label="${title}">
+        <div class="v2-sheet-header">
+          <button class="v2-sheet-btn" id="im-cancel" type="button">${tHtml("取消")}</button>
+          <div class="v2-sheet-title">${title}</div>
+          <button class="v2-sheet-btn right" type="button" id="im-move" ${iosMoveGroup.trim() ? "" : "disabled"}>${tHtml("应用")}</button>
+        </div>
+        ${names.length ? `<div class="ios-section-header">${tHtml("选择已有分组")}</div>
+        <div class="im-group-list ios-group">${names.map(name => `
+          <button type="button" data-im-group="${escapeHtml(name)}" aria-pressed="${name === iosMoveGroup}" class="ios-row no-icon">
+            <span class="ios-row-title">${escapeHtml(name)}</span>${IOS_ICONS.check}
+          </button>`).join("")}</div>` : ""}
+        <label class="ios-section-header" for="im-group-name">${names.length ? tHtml("或新建分组") : tHtml("新建分组")}</label>
+        <div class="ios-group ios-input-row">
+          <input id="im-group-name" class="ios-input-field left" enterkeyhint="done" autocapitalize="off" autocorrect="off"
+            placeholder="${tHtml("输入新分组名称")}" maxlength="64" value="${names.includes(iosMoveGroup) ? "" : escapeHtml(iosMoveGroup)}">
+        </div>
+      </div>
+    </div>`;
+  }
+  return "";
 }
 
 function renderChatMultiSelectBar(
@@ -8220,7 +8386,7 @@ function renderDesktopChatsTab(state: ManagerSnapshot, query: string): string {
               <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
+              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" · 协议") : t(" · 网页")}</span>
               ${proxyWarnBadgeHtml}${ipRiskBadgeHtml}
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
@@ -9501,7 +9667,23 @@ function renderUserAvatarHtml(): string {
 }
 
 function groupHasNeedsAuth(group: GroupChatRecord): boolean {
-  return group.messages.some((m) => m.status === "needs_auth");
+  const accounts = snapshot?.accounts ?? [];
+  const memberSet = new Set(group.members.map((m) => `${m.providerId}::${m.uuid.split("#")[0]}`));
+  const latestByMember = new Map<string, GroupChatMessage>();
+  for (const m of group.messages) {
+    if (m.role !== "assistant" || !m.sender) continue;
+    const baseUuid = m.sender.uuid.split("#")[0];
+    const key = `${m.sender.providerId}::${baseUuid}`;
+    if (!memberSet.has(key)) continue;
+    latestByMember.set(key, m);
+  }
+  for (const [key, msg] of latestByMember.entries()) {
+    if (msg.status !== "needs_auth") continue;
+    const [pid, baseUuid] = key.split("::");
+    const acc = accounts.find((a) => a.providerId === pid && a.uuid === baseUuid);
+    if (!acc || acc.authState !== "authenticated") return true;
+  }
+  return false;
 }
 
 function isExternalProviderId(providerId: ProviderId): boolean {
@@ -10650,7 +10832,29 @@ function reconcileChatScrollAfterMediaLoad(imgEl: HTMLElement): void {
   }
 }
 
+// WKWebView changes height several times as the keyboard opens or closes.
+// Keep a search hit centered, but never drag someone reading history to the end.
+let iosThreadResize: ResizeObserver | undefined;
+function positionIosThread(list: HTMLElement): void {
+  if (list.dataset.userInteracted === "1") return;
+  const hit = list.querySelector<HTMLElement>(".group-msg.is-search-hit");
+  if (hit) {
+    const top = hit.offsetTop - Math.max(14, (list.clientHeight - hit.offsetHeight) / 2);
+    setChatScrollTopProgrammatically(list, Math.max(0, top), false);
+  } else if (chatScrollStates[list.dataset.chatScrollKey!]?.atBottom) {
+    setChatScrollTopProgrammatically(list, list.scrollHeight, true);
+  }
+}
+
 function bindChatMessageScrollTracking(): void {
+  iosThreadResize?.disconnect();
+  const thread = document.querySelector<HTMLElement>(".im-thread .group-messages[data-chat-scroll-key]");
+  if (thread) {
+    iosThreadResize = new ResizeObserver(() => positionIosThread(thread));
+    iosThreadResize.observe(thread);
+  } else {
+    iosThreadResize = undefined;
+  }
   document.querySelectorAll<HTMLElement>(".group-messages[data-chat-scroll-key]").forEach((msgEl) => {
     const key = msgEl.dataset.chatScrollKey;
     if (!key) return;
@@ -10787,8 +10991,10 @@ function restoreChatMessageScrollPositions(): void {
     const hitEl = document.querySelector<HTMLElement>(`.group-msg[data-msg-id="${CSS.escape(targetId)}"]`);
     if (hitEl) {
       pendingScrollMessageId = null;
-      hitEl.scrollIntoView({ behavior: "smooth", block: "center" });
       hitEl.classList.add("is-search-hit");
+      const thread = hitEl.closest<HTMLElement>(".im-thread .group-messages");
+      if (thread) positionIosThread(thread);
+      else hitEl.scrollIntoView({ behavior: "smooth", block: "center" });
       window.setTimeout(() => {
         hitEl.classList.remove("is-search-hit");
       }, 2200);
@@ -10808,7 +11014,8 @@ function saveScrollPosition(preserveModalScroll = true): void {
   }
   const mobileScrollEl = document.querySelector<HTMLElement>(".mobile-im-scroll");
   if (mobileScrollEl) {
-    scrollOffsets[`mobile:${mobileTab}`] = mobileScrollEl.scrollTop;
+    // render() is called after switching tabs; the old list still owns this offset.
+    scrollOffsets[`mobile:${mobileScrollEl.dataset.imTab ?? mobileTab}`] = mobileScrollEl.scrollTop;
   }
   const desktopScrollEl = document.querySelector<HTMLElement>(".wx-list-scroll");
   if (desktopScrollEl) {
@@ -10860,6 +11067,7 @@ function restoreScrollPosition(): void {
   }
   const mobileScrollEl = document.querySelector<HTMLElement>(".mobile-im-scroll");
   if (mobileScrollEl) {
+    if (snapshot.platform === "ios") mobileScrollEl.dataset.imTab = mobileTab;
     mobileScrollEl.scrollTop = scrollOffsets[`mobile:${mobileTab}`] ?? 0;
   }
   const desktopScrollEl = document.querySelector<HTMLElement>(".wx-list-scroll");
@@ -12253,6 +12461,38 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const previewPillHtml = lt?.previewMode
       ? `<span class="welfare-preview-pill">${tHtml("管理员预览")}</span>`
       : "";
+
+    if (isIosPlatform(state.platform)) {
+      return `
+        <div class="ios-pushed-backdrop"></div>
+        <div id="ios-welfare-page" class="ios-pushed-page ios-welfare-page" role="dialog" aria-modal="true" aria-label="${escapeHtml(modalTitle)}">
+          ${renderIosNavbar({
+            title: activeTab === "lottery" ? t("福利活动") : t("福利与奖品"),
+            backLabel: t("设置"),
+            backId: "modal-cancel-btn",
+            rightHtml: `<button id="welfare-refresh-btn" class="ios-nav-btn icon-circle" type="button" aria-label="${tHtml("刷新")}" ${modal.loading ? "disabled" : ""}>${IOS_ICONS.refresh}</button>`,
+            inlineFixed: true,
+          })}
+          <div class="ios-scroll ios-ms-scroll">
+            ${previewPillHtml ? `<div class="ios-section"><div class="ios-welfare-preview-wrap">${previewPillHtml}</div></div>` : ""}
+            ${modalSubtitle ? `<div class="ios-section-footer ios-welfare-sub">${escapeHtml(modalSubtitle)}</div>` : ""}
+            ${
+              showTabs
+                ? `<div class="ios-media-seg-wrap">
+                    <div class="ios-segmented" role="tablist">
+                      ${hasRound ? `<button class="${activeTab === "lottery" ? "active" : ""}" data-welfare-tab="lottery" type="button" role="tab" aria-selected="${activeTab === "lottery"}">${tHtml("福利抽奖")}</button>` : ""}
+                      ${hasWinsTab ? `<button class="${activeTab === "wins" ? "active" : ""}" data-welfare-tab="wins" type="button" role="tab" aria-selected="${activeTab === "wins"}">${tHtml("我的奖品")}${unclaimedCount > 0 ? ` (${unclaimedCount})` : myWins.length > 0 ? ` (${myWins.length})` : ""}</button>` : ""}
+                    </div>
+                  </div>`
+                : ""
+            }
+            ${modal.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div></div>` : ""}
+            ${modal.message ? `<div class="ios-section"><div class="relay-proxy-status">${escapeHtml(modal.message)}</div></div>` : ""}
+            <div class="ios-section ios-welfare-body">${bodyHtml}</div>
+          </div>
+        </div>
+      `;
+    }
 
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
@@ -15672,6 +15912,197 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       Boolean(pickerContent)
     );
 
+    if (isIosPlatform(state.platform)) {
+      const enabledProvsWithAccs = state.providers.filter(
+        (p) =>
+          p.enabled &&
+          state.accounts.some(
+            (a) =>
+              a.providerId === p.id &&
+              (isAccountGroupEligible(state, a) ||
+                Boolean(
+                  editing &&
+                    a.authState !== "logged_out" &&
+                    gModal.selectedMembers.some((m) => m.providerId === a.providerId && m.uuid === a.uuid)
+                ))
+          )
+      );
+      const validFilterIds = new Set<string>([
+        "all",
+        ...enabledProvsWithAccs.map((p) => p.id),
+        ...(extAgents.length > 0 ? ["ext"] : []),
+      ]);
+      const activeFilter = validFilterIds.has(iosGroupEditProviderFilter)
+        ? iosGroupEditProviderFilter
+        : "all";
+      const previewGroup: GroupChatRecord = {
+        id: gModal.group?.id ?? "preview",
+        name: gModal.nameDraft || t("群聊"),
+        members: gModal.selectedMembers,
+        messages: [],
+        createdAtMs: 0,
+        sharedContext: "",
+        sharedSkills: [],
+        memberRoles: [],
+      };
+      const iosSectionsHtml = [
+        ...enabledProvsWithAccs
+          .filter((p) => activeFilter === "all" || activeFilter === p.id)
+          .map((p) => {
+            const accs = state.accounts.filter((a) => {
+              if (a.providerId !== p.id) return false;
+              if (isAccountGroupEligible(state, a)) return true;
+              return Boolean(
+                editing &&
+                  a.authState !== "logged_out" &&
+                  gModal.selectedMembers.some((m) => m.providerId === a.providerId && m.uuid === a.uuid)
+              );
+            });
+            if (accs.length === 0) return "";
+            return `
+              <div class="ios-section">
+                <div class="ios-section-header">
+                  <span class="ios-ge-sec-label">${renderProviderLogo(p, "ios-ge-plogo")}<span>${escapeHtml(localizeProviderShortName(p))}</span></span>
+                  <span class="tnum">${accs.length}</span>
+                </div>
+                <div class="ios-group">
+                  ${accs
+                    .map((acc) => {
+                      const checked = gModal.selectedMembers.some(
+                        (m) => m.providerId === acc.providerId && m.uuid === acc.uuid
+                      );
+                      const cookieHint = formatCookieExpiry(acc);
+                      const cueRoles = acc.providerId === "cue" ? (acc.cueAgents ?? []) : [];
+                      const subRolesHtml =
+                        cueRoles.length > 0
+                          ? `<div class="ios-ge-subroles">
+                              <div class="ios-ge-subroles-tip">${tHtml("可选 Cue 角色作为独立成员")}</div>
+                              <div class="ios-ge-subroles-grid">
+                                ${cueRoles
+                                  .map((ag) => {
+                                    const compUuid = `${acc.uuid}#${ag.agentUid}`;
+                                    const subChecked = gModal.selectedMembers.some(
+                                      (m) => m.providerId === "cue" && m.uuid === compUuid
+                                    );
+                                    return `<button class="ios-chip ${subChecked ? "active" : ""}" data-toggle-group-member="1" data-member-provider="cue" data-member-uuid="${escapeHtml(compUuid)}" type="button" ${saving ? "disabled" : ""}>${subChecked ? "✓ " : "+ "}${escapeHtml(ag.name)}</button>`;
+                                  })
+                                  .join("")}
+                              </div>
+                            </div>`
+                          : "";
+                      return `
+                        <button class="ios-row no-icon ios-ge-member-row ${checked ? "is-selected" : ""}" data-toggle-group-member="1" data-member-provider="${escapeHtml(acc.providerId)}" data-member-uuid="${escapeHtml(acc.uuid)}" type="button" ${saving ? "disabled" : ""}>
+                          <span class="ios-check ${checked ? "checked" : ""}">${checked ? IOS_ICONS.check : ""}</span>
+                          <span class="ios-ge-av">${renderMemberAvatarNode(state, acc, acc.alias, "mini")}</span>
+                          <div class="ios-row-body">
+                            <div class="ios-row-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
+                            ${cookieHint ? `<div class="ios-row-sub tnum">${escapeHtml(cookieHint.shortText)}</div>` : ""}
+                          </div>
+                        </button>
+                        ${subRolesHtml}
+                      `;
+                    })
+                    .join("")}
+                </div>
+              </div>
+            `;
+          }),
+        ...(activeFilter === "all" || activeFilter === "ext"
+          ? extKindGroups.map(({ kind, title, pid }) => {
+              const list = extAgents.filter((e) => e.kind === kind);
+              if (list.length === 0) return "";
+              return `
+                <div class="ios-section">
+                  <div class="ios-section-header"><span>${escapeHtml(title)}</span><span class="tnum">${list.length}</span></div>
+                  <div class="ios-group">
+                    ${list
+                      .map((ext) => {
+                        const checked = gModal.selectedMembers.some(
+                          (m) => m.providerId === pid && m.uuid === ext.id
+                        );
+                        const sub = ext.kind === "openai_api" ? ext.model : ext.command;
+                        return `
+                          <button class="ios-row no-icon ios-ge-member-row ${checked ? "is-selected" : ""}" data-toggle-group-member="1" data-member-provider="${pid}" data-member-uuid="${escapeHtml(ext.id)}" type="button" ${saving ? "disabled" : ""}>
+                            <span class="ios-check ${checked ? "checked" : ""}">${checked ? IOS_ICONS.check : ""}</span>
+                            <span class="ios-ge-av">${renderMemberAvatarNode(state, undefined, ext.name, "mini", ext.kind, ext.avatarUrl)}</span>
+                            <div class="ios-row-body">
+                              <div class="ios-row-title">${escapeHtml(ext.name)}</div>
+                              <div class="ios-row-sub">${escapeHtml(sub)}</div>
+                            </div>
+                          </button>
+                        `;
+                      })
+                      .join("")}
+                  </div>
+                </div>
+              `;
+            })
+          : []),
+      ]
+        .filter(Boolean)
+        .join("");
+
+      const canSaveGroup = !saving && gModal.selectedMembers.length > 0;
+      const dirtyGuardHtml = iosGroupEditDirtyGuardOpen
+        ? renderIosActionSheet({
+            title: t("放弃更改？"),
+            message: t("你对群聊名称或成员的修改尚未保存。"),
+            confirmLabel: t("放弃更改"),
+            confirmId: "ios-ge-discard-btn",
+            cancelLabel: t("继续编辑"),
+            cancelId: "ios-ge-keep-btn",
+            destructive: true,
+          })
+        : "";
+
+      return `
+        <div class="ios-pushed-backdrop"></div>
+        <div id="ios-group-edit-page" class="ios-pushed-page ios-group-edit-page" role="dialog" aria-modal="true" aria-label="${escapeHtml(editing ? t("编辑群聊") : t("创建群聊"))}">
+          ${renderIosNavbar({
+            title: editing ? t("编辑群聊") : t("创建群聊"),
+            leftHtml: `<button id="ios-group-edit-cancel-btn" class="ios-nav-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>`,
+            rightHtml: `<button id="modal-confirm-btn" class="ios-nav-pill-btn tnum" type="button" ${canSaveGroup ? "" : "disabled"}>${saving ? tHtml("保存中…") : editing ? tHtml("保存") : tHtml("创建")}</button>`,
+            inlineFixed: true,
+          })}
+          <div class="ios-scroll ios-ms-scroll" data-ios-dismiss-kb="1">
+            ${gModal.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(gModal.error))}</div></div>` : ""}
+            <div class="ios-section">
+              <div class="ios-group">
+                <div class="ios-ge-hero-row">
+                  <div class="ios-ge-mosaic-wrap">${renderGroupAvatarGrid(state, previewGroup, "ios-ge-mosaic")}</div>
+                  <div class="ios-ge-name-wrap">
+                    <input id="modal-group-name-input" class="ios-ge-name-input" maxlength="32" placeholder="${tHtml("群聊名称（如：产品头脑风暴）")}" aria-label="${tHtml("群聊名称")}" value="${escapeHtml(gModal.nameDraft)}" ${saving ? "disabled" : ""} />
+                    <div class="ios-ge-count-sub tnum">${tHtml("已选 {0}/30 位成员", gModal.selectedMembers.length)}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ios-ge-toolbar-row">
+              <div class="ios-ge-filter-chips">
+                <button class="ios-chip ${activeFilter === "all" ? "active" : ""}" data-ios-ge-filter="all" type="button">${tHtml("全部")}</button>
+                ${enabledProvsWithAccs
+                  .map(
+                    (p) =>
+                      `<button class="ios-chip ${activeFilter === p.id ? "active" : ""}" data-ios-ge-filter="${escapeHtml(p.id)}" type="button">${escapeHtml(localizeProviderShortName(p))}</button>`
+                  )
+                  .join("")}
+                ${extAgents.length > 0 ? `<button class="ios-chip ${activeFilter === "ext" ? "active" : ""}" data-ios-ge-filter="ext" type="button">API / CLI</button>` : ""}
+              </div>
+              <button id="open-external-agents-from-group-btn" class="ios-ge-ext-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("+ API/CLI")}</button>
+            </div>
+
+            ${
+              iosSectionsHtml ||
+              `<div class="ios-section"><div class="ios-group"><div class="ios-row static no-icon"><div class="ios-row-body ios-ms-empty-body"><div class="ios-row-title ios-ms-empty-title">${tHtml("当前没有可用成员")}</div><div class="ios-row-sub ios-ms-empty-sub">${tHtml("可登录网页账号或点击上方 + API/CLI 添加成员")}</div></div></div></div></div>`
+            }
+            <div id="modal-group-hint" class="ios-section-footer ios-ms-footer">${escapeHtml(hintText)}</div>
+          </div>
+          ${dirtyGuardHtml}
+        </div>
+      `;
+    }
+
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card group-modal-card">
@@ -18024,6 +18455,127 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       const isReg = aModal.authTab === "register";
       const isReset = aModal.authTab === "reset";
       const resetCooldownLeft = Math.max(0, Math.ceil((aModal.resetCooldownUntilMs - Date.now()) / 1000));
+      if (isIosPlatform(state.platform)) {
+        return `
+          <div class="ios-pushed-backdrop"></div>
+          <div id="ios-account-page" class="ios-pushed-page ios-account-page" role="dialog" aria-modal="true" aria-label="${tHtml(isReset ? "重置登录密码" : isReg ? "注册叠号账号" : "登录叠号账号")}">
+            ${renderIosNavbar({
+              title: t(isReset ? "重置登录密码" : isReg ? "注册叠号账号" : "登录叠号账号"),
+              backLabel: t("设置"),
+              backId: "modal-cancel-btn",
+              inlineFixed: true,
+              disabled: anyBusy,
+            })}
+            <div class="ios-scroll ios-ms-scroll" data-ios-dismiss-kb="1">
+              <div class="ios-acc-auth-hero">
+                ${renderAppLogoSvg("ios-acc-auth-logo")}
+                <div class="ios-acc-auth-sub">${tHtml(shouldShowProAccountUi(state) ? "四端通用账号，用于多端云同步、远程控制与 Pro 会员权益漫游" : "四端通用账号，用于多端云同步、远程控制与登录设备管理")}</div>
+              </div>
+              <div class="ios-media-seg-wrap">
+                <div class="ios-segmented" role="tablist">
+                  <button class="${aModal.authTab === "login" ? "active" : ""}" data-account-auth-tab="login" type="button" ${anyBusy ? "disabled" : ""}>${tHtml("登录")}</button>
+                  <button class="${aModal.authTab === "register" ? "active" : ""}" data-account-auth-tab="register" type="button" ${anyBusy ? "disabled" : ""}>${tHtml("注册")}</button>
+                  <button class="${isReset ? "active" : ""}" data-account-auth-tab="reset" type="button" ${anyBusy ? "disabled" : ""}>${tHtml("找回密码")}</button>
+                </div>
+              </div>
+              ${aModal.hint ? `<div class="ios-section"><div class="update-hint-box">${escapeHtml(tBackend(aModal.hint))}</div></div>` : ""}
+              ${aModal.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(aModal.error))}</div></div>` : ""}
+              <div class="ios-section">
+                <div class="ios-group ios-acc-form-group">
+                  ${
+                    isReset
+                      ? `
+                    <div class="ios-acc-field-row">
+                      <label class="ios-acc-field-label" for="account-reset-email-input">${tHtml("已验证邮箱")}</label>
+                      <input id="account-reset-email-input" class="ios-acc-field-input" type="email" maxlength="128" autocomplete="email" autocapitalize="none" placeholder="${tHtml("输入绑定账号的已验证邮箱")}" value="${escapeHtml(aModal.resetEmail)}" ${anyBusy || aModal.resetSending ? "disabled" : ""} />
+                    </div>
+                    <div class="ios-acc-field-row ios-acc-code-row">
+                      <input id="account-reset-code-input" class="ios-acc-field-input" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="${tHtml("6 位邮箱验证码")}" value="${escapeHtml(aModal.resetCode)}" ${anyBusy ? "disabled" : ""} />
+                      <button id="account-reset-send-code-btn" class="ios-acc-inline-btn" type="button" ${anyBusy || aModal.resetSending || resetCooldownLeft > 0 ? "disabled" : ""}>${aModal.resetSending ? tHtml("发送中…") : resetCooldownLeft > 0 ? tHtml("{0}s 后重发", resetCooldownLeft) : tHtml("发送验证码")}</button>
+                    </div>
+                    <div class="ios-acc-field-row">
+                      <label class="ios-acc-field-label">${tHtml("新密码")}</label>
+                      ${renderPwFieldHtml("account-reset-new-pw-input", t("至少 6 位字符"), aModal.resetNewPassword, { autocomplete: "new-password", disabled: anyBusy })}
+                    </div>
+                    <div class="ios-acc-field-row">
+                      <label class="ios-acc-field-label">${tHtml("确认新密码")}</label>
+                      ${renderPwFieldHtml("account-reset-confirm-pw-input", t("再次输入新密码"), aModal.resetConfirmPassword, { autocomplete: "new-password", disabled: anyBusy })}
+                    </div>
+                  `
+                      : `
+                    <div class="ios-acc-field-row">
+                      <label class="ios-acc-field-label" for="account-username-input">${tHtml(isReg ? "用户名" : "账号")}</label>
+                      <input id="account-username-input" class="ios-acc-field-input" maxlength="128" autocomplete="username" autocapitalize="none" placeholder="${tHtml(isReg ? "3~64 位字母、数字或 . _ - @" : "用户名或已验证邮箱")}" value="${escapeHtml(aModal.username)}" ${anyBusy ? "disabled" : ""} />
+                    </div>
+                    <div class="ios-acc-field-row">
+                      <label class="ios-acc-field-label">${tHtml("密码")}</label>
+                      ${renderPwFieldHtml("account-password-input", t("至少 6 位字符"), aModal.password, { autocomplete: isReg ? "new-password" : "current-password", disabled: anyBusy })}
+                    </div>
+                    ${
+                      isReg
+                        ? `
+                      <div class="ios-acc-field-row">
+                        <label class="ios-acc-field-label">${tHtml("确认密码")}</label>
+                        ${renderPwFieldHtml("account-password-confirm-input", t("再次输入登录密码"), aModal.confirmPassword, { autocomplete: "new-password", disabled: anyBusy })}
+                      </div>
+                      <div class="ios-acc-field-row">
+                        <label class="ios-acc-field-label" for="account-invite-input">${tHtml("邀请码")}</label>
+                        <input id="account-invite-input" class="ios-acc-field-input" maxlength="64" autocomplete="off" autocapitalize="none" placeholder="${tHtml("选填，按服务端配置")}" value="${escapeHtml(aModal.inviteCode)}" ${anyBusy ? "disabled" : ""} />
+                      </div>
+                    `
+                        : ""
+                    }
+                  `
+                  }
+                </div>
+                ${
+                  !isReg && !isReset
+                    ? `<div class="ios-acc-aux-row"><button id="account-forgot-pw-btn" class="ios-acc-link-btn" type="button" ${anyBusy ? "disabled" : ""}>${tHtml("忘记密码？")}</button></div>`
+                    : ""
+                }
+                ${isReset ? `<div class="ios-section-footer">${tHtml("仅支持已验证邮箱自助找回；未绑定邮箱请联系管理员重置。")}</div>` : ""}
+              </div>
+              ${isReset ? `<div class="ios-section">${renderTurnstileBlock("password_reset", "email_send")}</div>` : ""}
+              ${isReg ? `<div class="ios-section">${renderTurnstileBlock("account_register", "register")}</div>` : ""}
+              ${
+                hasOfficial
+                  ? `<div class="ios-section">
+                      <div class="ios-group">
+                        <button id="account-toggle-server-btn" class="ios-row no-icon" type="button" ${anyBusy ? "disabled" : ""}>
+                          <span class="ios-row-body"><span class="ios-row-title">${tHtml("自定义自建服务器")}</span></span>
+                          <span class="ios-row-detail">${aModal.showAdvancedServer ? tHtml("收起") : tHtml("展开")}</span>
+                          ${IOS_ICONS.chevron}
+                        </button>
+                        ${
+                          aModal.showAdvancedServer
+                            ? `<div class="ios-acc-field-row">
+                                <label class="ios-acc-field-label" for="account-server-url-input">${tHtml("服务器")}</label>
+                                <input id="account-server-url-input" class="ios-acc-field-input" maxlength="260" autocomplete="url" autocapitalize="none" placeholder="${tHtml("https://sync.example.com")}" value="${escapeHtml(aModal.serverUrl)}" ${anyBusy ? "disabled" : ""} />
+                              </div>`
+                            : ""
+                        }
+                      </div>
+                    </div>`
+                  : `<div class="ios-section">
+                      <div class="ios-section-header"><span>${tHtml("服务器地址")}</span></div>
+                      <div class="ios-group ios-acc-form-group">
+                        <div class="ios-acc-field-row">
+                          <input id="account-server-url-input" class="ios-acc-field-input" maxlength="260" autocomplete="url" autocapitalize="none" placeholder="${tHtml("https://sync.example.com 或 http://127.0.0.1:8787")}" value="${escapeHtml(aModal.serverUrl)}" ${anyBusy ? "disabled" : ""} />
+                        </div>
+                      </div>
+                    </div>`
+              }
+              <div class="ios-section">
+                ${
+                  isReset
+                    ? `<button id="account-reset-confirm-btn" class="ios-btn-primary ios-full-btn" type="button" ${anyBusy ? "disabled" : ""}>${aModal.busy ? tHtml("重置中…") : tHtml("确认重置密码")}</button>`
+                    : `<button id="account-auth-submit-btn" class="ios-btn-primary ios-full-btn" type="button" ${anyBusy ? "disabled" : ""}>${aModal.busy ? tHtml(isReg ? "注册中…" : "登录中…") : tHtml(isReg ? "立即注册并登录" : "立即登录")}</button>`
+                }
+              </div>
+            </div>
+          </div>
+        `;
+      }
       return `
         <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
           <div class="modal-card account-modal-card">
@@ -18144,6 +18696,164 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const devList = aModal.devices ?? [];
     const syncInd = getCloudSyncIndicator(state);
     const licMode = proLicenseStatus?.mode || "preview";
+
+    if (isIosPlatform(state.platform)) {
+      const logoutConfirmHtml = iosAccountLogoutConfirmOpen
+        ? renderIosActionSheet({
+            title: t("退出云端账号"),
+            message: t("退出后将暂停多端云同步，本机已保存的本地账号与聊天记录不会被删除。"),
+            confirmLabel: aModal.busy ? t("退出中…") : t("退出登录"),
+            confirmId: "account-logout-btn",
+            cancelLabel: t("取消"),
+            cancelId: "ios-acc-as-cancel-btn",
+            destructive: true,
+          })
+        : "";
+      const revokeConfirmHtml = iosAccountRevokeConfirmDevice
+        ? `
+          <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+            <div class="ios-as-card">
+              <div class="ios-as-head">
+                <div class="ios-as-title">${tHtml("下线远程设备")}</div>
+                <div class="ios-as-msg">${tHtml("确认将「{0}」从当前云端账号下线？该设备需要重新登录才能同步。", escapeHtml(iosAccountRevokeConfirmDevice.deviceName))}</div>
+              </div>
+              <button class="ios-as-btn destructive" data-account-revoke-device="${escapeHtml(iosAccountRevokeConfirmDevice.deviceId)}" type="button">${tHtml("确认下线")}</button>
+            </div>
+            <div class="ios-as-card">
+              <button id="ios-acc-as-cancel-btn" class="ios-as-btn cancel" type="button">${tHtml("取消")}</button>
+            </div>
+          </div>
+        `
+        : "";
+
+      return `
+        <div class="ios-pushed-backdrop"></div>
+        <div id="ios-account-page" class="ios-pushed-page ios-account-page" role="dialog" aria-modal="true" aria-label="${tHtml("云端账号")}">
+          ${renderIosNavbar({
+            title: t("云端账号"),
+            backLabel: t("设置"),
+            backId: "modal-cancel-btn",
+            rightHtml: `<button id="account-refresh-btn" class="ios-nav-btn icon-circle" type="button" aria-label="${tHtml("刷新")}" ${anyBusy ? "disabled" : ""}>${IOS_ICONS.refresh}</button>`,
+            inlineFixed: true,
+            disabled: anyBusy,
+          })}
+          <div class="ios-scroll ios-ms-scroll" data-ios-dismiss-kb="1">
+            <div class="ios-section">
+              <div class="ios-group">
+                <div class="ios-acc-profile-row">
+                  <div class="ios-me-avatar">${escapeHtml(initial)}</div>
+                  <div class="ios-row-body">
+                    <div class="ios-acc-name-line">
+                      <span class="ios-me-name">${escapeHtml(uname)}</span>
+                      ${showProUi ? `<span class="account-pro-badge ${isPro ? "is-pro" : "is-free"}">${isPro ? tHtml("Pro 会员") : tHtml("免费版")}</span>` : ""}
+                    </div>
+                    <div class="ios-me-sub">${escapeHtml(acct?.isOfficial ? t("官方服务") : acct?.serverUrl || "")}${showProUi && expLabel ? ` · ${tHtml("到期：{0}", expLabel)}` : ""}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            ${aModal.hint ? `<div class="ios-section"><div class="update-hint-box">${escapeHtml(tBackend(aModal.hint))}</div></div>` : ""}
+            ${aModal.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(aModal.error))}</div></div>` : ""}
+
+            ${
+              proPluginAvailable && showProUi
+                ? `<div class="ios-section">
+                    <div class="ios-section-header">
+                      <span>${tHtml("Pro 会员授权")}</span>
+                      <span>${licMode === "licensed" ? tHtml("本机已激活（{0}）", proLicenseStatus?.plan || "Pro") : licMode === "locked" ? tHtml("待激活") : tHtml("内测可用")}</span>
+                    </div>
+                    <div class="ios-group ios-acc-form-group">
+                      <div class="ios-acc-field-row ios-acc-code-row">
+                        <input id="account-pro-code-input" class="ios-acc-field-input" maxlength="512" autocomplete="off" autocapitalize="characters" placeholder="${tHtml("输入 Pro 兑换码或授权码")}" value="${escapeHtml(aModal.proCode)}" ${anyBusy ? "disabled" : ""} />
+                        <button id="account-pro-activate-btn" class="ios-acc-inline-btn" type="button" ${anyBusy ? "disabled" : ""}>${aModal.proBusy ? tHtml("激活中…") : tHtml("激活")}</button>
+                      </div>
+                      ${licMode === "licensed" ? `<button id="account-pro-unbind-btn" class="ios-row no-icon ios-row-danger" type="button" ${anyBusy ? "disabled" : ""}><div class="ios-row-body"><div class="ios-row-title">${tHtml("解绑本机授权")}</div></div></button>` : ""}
+                    </div>
+                  </div>`
+                : ""
+            }
+
+            <div class="ios-section">
+              <div class="ios-section-header"><span>${tHtml("服务与安全")}</span></div>
+              <div class="ios-group">
+                <button id="account-open-sync-btn" class="ios-row" type="button" ${anyBusy ? "disabled" : ""}>
+                  <span class="ios-row-icon mono">${IOS_ICONS.cloud}</span>
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">${tHtml("多端云同步")}</div>
+                    <div class="ios-row-sub">${escapeHtml(syncInd ? syncInd.subtitle : t("配置加密口令以开启多端同步"))}</div>
+                  </div>
+                  ${IOS_ICONS.chevron}
+                </button>
+                <button id="account-toggle-change-pw-btn" class="ios-row" type="button" ${anyBusy || aModal.changePwBusy ? "disabled" : ""}>
+                  <span class="ios-row-icon mono">${IOS_ICONS.lock}</span>
+                  <div class="ios-row-body"><div class="ios-row-title">${tHtml("修改登录密码")}</div></div>
+                  <span class="ios-row-detail">${aModal.changePwOpen ? tHtml("收起") : ""}</span>
+                  ${IOS_ICONS.chevron}
+                </button>
+                ${
+                  aModal.changePwOpen
+                    ? `<div class="ios-acc-pw-drawer">
+                        ${renderPwFieldHtml("account-chg-old-pw", t("当前登录密码"), aModal.changeOldPassword, { autocomplete: "current-password", disabled: aModal.changePwBusy })}
+                        ${renderPwFieldHtml("account-chg-new-pw", t("新密码（至少 6 位）"), aModal.changeNewPassword, { autocomplete: "new-password", disabled: aModal.changePwBusy })}
+                        ${renderPwFieldHtml("account-chg-confirm-pw", t("再次输入新密码"), aModal.changeConfirmPassword, { autocomplete: "new-password", disabled: aModal.changePwBusy })}
+                        <button id="account-chg-pw-submit-btn" class="ios-btn-primary ios-full-btn" type="button" ${aModal.changePwBusy ? "disabled" : ""}>${aModal.changePwBusy ? tHtml("修改中…") : tHtml("保存新密码")}</button>
+                      </div>`
+                    : ""
+                }
+              </div>
+            </div>
+
+            <div class="ios-section">
+              <div class="ios-section-header">
+                <span>${tHtml("已登录设备")}${maxDevs > 0 ? ` (${devList.length}/${maxDevs})` : devList.length > 0 ? ` (${devList.length})` : ""}</span>
+                <span>${escapeHtml(state.localDeviceName || "")}</span>
+              </div>
+              <div class="ios-group">
+                ${
+                  aModal.devicesBusy && devList.length === 0
+                    ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-sub">${tHtml("正在加载设备列表…")}</div></div></div>`
+                    : devList.length === 0
+                      ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-sub">${tHtml("暂无在线设备记录")}</div></div></div>`
+                      : devList
+                          .map((dev) => {
+                            const revoking = aModal.revokingDeviceId === dev.deviceId;
+                            return `
+                              <div class="ios-row static no-icon ios-acc-dev-row">
+                                <div class="ios-row-body">
+                                  <div class="ios-acc-dev-title">
+                                    <span>${escapeHtml(dev.deviceName || dev.deviceId)}</span>
+                                    <span class="ios-acc-dev-plat">${escapeHtml(formatDevicePlatformTag(dev.platform))}</span>
+                                    ${dev.current ? `<span class="ios-acc-cur-pill">${tHtml("本机")}</span>` : ""}
+                                  </div>
+                                  <div class="ios-row-sub tnum">${tHtml("最近活跃：{0}", formatLastSeenTime(dev.lastSeenMs) || "-")}</div>
+                                </div>
+                                ${
+                                  dev.current
+                                    ? ""
+                                    : `<button class="ios-acc-revoke-btn" data-ios-acc-revoke-id="${escapeHtml(dev.deviceId)}" data-ios-acc-revoke-name="${escapeHtml(dev.deviceName || dev.deviceId)}" type="button" ${anyBusy ? "disabled" : ""}>${revoking ? tHtml("下线中…") : tHtml("下线")}</button>`
+                                }
+                              </div>
+                            `;
+                          })
+                          .join("")
+                }
+              </div>
+            </div>
+
+            <div class="ios-section">
+              <div class="ios-group">
+                <button id="ios-account-logout-trigger-btn" class="ios-row no-icon ios-account-danger-row" type="button" ${anyBusy ? "disabled" : ""}>
+                  <span>${aModal.busy ? tHtml("退出中…") : tHtml("退出登录")}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          ${logoutConfirmHtml}
+          ${revokeConfirmHtml}
+        </div>
+      `;
+    }
 
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
@@ -19112,7 +19822,7 @@ function renderIosSharedIpBanner(state: ManagerSnapshot): string {
     <button id="ios-shared-ip-banner-btn" class="ios-alert-banner" data-ios-pool-id="${escapeHtml(maxRisk.poolId ?? "")}" type="button">
       ${IOS_ICONS.warn}
       <div class="ios-alert-banner-text">
-        <strong>${tHtml("同 IP 提醒：")}</strong>${escapeHtml(t("{0} 个 {1} 账号共用同一出口，轻点调整代理分配。", maxRisk.count, provLabel))}
+        ${tHtml("{0} 个 {1} 账号共用同一 IP", maxRisk.count, provLabel)}
       </div>
       ${IOS_ICONS.chevron}
     </button>
@@ -19187,7 +19897,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     !onIos && showMobAccountGroupBar
       ? renderAccountGroupFilterBar(mobScopeAccounts, effectiveFilter, "mobile")
       : "";
-  const unreadTotalCountAll = totalUnreadCount();
+  const pickingChats = onIos && iosChatSelection !== null;
   const iosUnreadOnly = onIos && iosMsgUnreadOnly;
   const iosGroupOnly = onIos && iosMsgBucket === "group";
   const directChatMap = new Map(
@@ -19201,10 +19911,20 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     timeMs: number;
     activityMs: number;
     html: string;
+    unreadKey?: string;
   };
   const entries: ImEntry[] = [];
   const canDragMobChatRow = (isPinned: boolean) =>
-    !chatMultiSelectMode && !q && state.conflicts.length === 0 && (isPinned || desktopChatSortMode === "manual");
+    !pickingChats && !chatMultiSelectMode && !q && state.conflicts.length === 0 && (isPinned || desktopChatSortMode === "manual");
+
+  const row = (key: string, name: string, preview: string, time: number, face: string,
+               attrs: string, flag: string, id: string, pinned: boolean) => {
+    const selected = iosChatSelection?.has(key);
+    const action = pickingChats ? `data-im-chat="${escapeHtml(key)}" aria-pressed="${selected}"` : attrs;
+    const drag = canDragMobChatRow(pinned) ? `<button class="mob-drag-handle" data-mob-chat-drag-id="${escapeHtml(id)}" data-mob-chat-pinned="${pinned ? 1 : 0}" aria-label="${tHtml("长按拖动排序")}" type="button">${ICON_GRIP_SIX}</button>` : "";
+    return `<div class="im-entry" data-chat-entry-id="${escapeHtml(id)}" data-chat-pinned="${pinned ? 1 : 0}">
+      ${iosInboxRow(name,preview,time,face,action,selected,getUnreadCount(key),flag)}${drag}</div>`;
+  };
 
   if (
     effectiveGroupFilter === ACCOUNT_GROUP_ALL &&
@@ -19250,13 +19970,15 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     const pinned = desktopPinnedIds.has(id);
     const activityMs = Math.max(latestGroupTs, chatLastTouchMs[id] ?? 0);
 
+    if (onIos && iosChatHidden(unreadKeyForGroup(g.id), latestGroupTs)) continue;
     entries.push({
       id,
       pinned,
       orderRank: 0,
       timeMs: latestGroupTs || g.createdAtMs,
       activityMs,
-      html: `
+      unreadKey: unreadKeyForGroup(g.id),
+      html: onIos ? row(unreadKeyForGroup(g.id), g.name, preview, latestGroupTs, iosTeam(state, g), `data-select-group-id="${escapeHtml(g.id)}"`, hasNeedsAuth ? "!" : isStreaming ? t("回复中") : "", id, pinned) : `
         <div class="wx-chat-row wx-mob-chat-row ${active ? "active" : ""} ${pinned ? "pinned" : ""}" data-select-group-id="${escapeHtml(g.id)}" data-chat-entry-id="${escapeHtml(id)}" data-chat-pinned="${pinned ? "1" : "0"}">
           <div class="wx-chat-avatar wx-group-avatar-wrap">
             ${renderGroupAvatarGrid(state, g)}
@@ -19339,13 +20061,15 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     const isSelected = chatSelectedAccountKeys.has(selKey);
     visibleAccountKeys.push(selKey);
 
+    if (onIos && iosChatHidden(unreadKeyForAccount(acc.providerId,acc.uuid), latestDirectTs)) continue;
     entries.push({
       id,
       pinned,
       orderRank: 1,
       timeMs: latestDirectTs || acc.createdAtMs,
       activityMs,
-      html: `
+      unreadKey: unreadKeyForAccount(acc.providerId,acc.uuid),
+      html: onIos ? row(unreadKeyForAccount(acc.providerId,acc.uuid), localizeAccountAlias(acc.alias), preview, latestDirectTs, iosAccountFace(state, acc, true), `data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}"`, presence.state === "offline" ? "!" : presence.state === "limited" ? t("已限额") : "", id, pinned) : `
         <div class="wx-chat-row wx-mob-chat-row ${active ? "active" : ""} ${pinned ? "pinned" : ""} ${isSelected ? "is-selected" : ""} ${switching ? "switching" : ""} ${presence.state === "limited" ? "is-limited" : ""}" data-provider-id="${escapeHtml(acc.providerId)}" data-switch-uuid="${escapeHtml(acc.uuid)}" data-chat-entry-id="${escapeHtml(id)}" data-chat-pinned="${pinned ? "1" : "0"}">
           <button class="wx-row-select-check ${isSelected ? "checked" : ""}" data-chat-select-key="${escapeHtml(selKey)}" type="button" title="${tHtml("选择账号")}" aria-label="${tHtml("选择账号")}" aria-pressed="${isSelected}"></button>
           ${(() => {
@@ -19361,7 +20085,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
               <span class="wx-chat-name">${escapeHtml(localizeAccountAlias(acc.alias))}</span>
               ${acc.groupName ? `<span class="wx-group-pill" title="${escapeHtml(acc.groupName)}">${escapeHtml(acc.groupName)}</span>` : ""}
               ${renderVideoCooldownPillHtml(acc)}
-              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" ⚡协议") : t(" · 网页")}</span>
+              <span class="wx-brand-tag ${lightweight ? "proto" : "web"}">${escapeHtml(localizeProviderShortName(prov))}${lightweight ? t(" · 协议") : t(" · 网页")}</span>
               ${timeText ? `<span class="wx-chat-time">${escapeHtml(timeText)}</span>` : ""}
             </div>
             <div class="wx-chat-sub">
@@ -19421,13 +20145,15 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       chatLastTouchMs[legacyId] ?? 0
     );
 
+    if (onIos && iosChatHidden(unreadKeyForAccount(pid,ext.id), latestDirectTs)) continue;
     entries.push({
       id,
       pinned,
       orderRank: 2,
       timeMs: latestDirectTs || ext.createdAtMs,
       activityMs,
-      html: `
+      unreadKey: unreadKeyForAccount(pid,ext.id),
+      html: onIos ? row(unreadKeyForAccount(pid,ext.id), ext.name, preview, latestDirectTs, iosFace(ext.id,ext.avatarUrl), `data-mobile-ext-chat-id="${escapeHtml(ext.id)}"`, "", id, pinned) : `
         <div class="wx-chat-row wx-mob-chat-row ${pinned ? "pinned" : ""}" data-mobile-ext-chat-id="${escapeHtml(ext.id)}" data-chat-entry-id="${escapeHtml(id)}" data-chat-pinned="${pinned ? "1" : "0"}">
           <div class="wx-chat-avatar wx-ext-avatar${ext.avatarUrl?.trim() ? " has-photo" : ""}">
             ${ext.avatarUrl?.trim() ? `<img src="${escapeHtml(ext.avatarUrl.trim())}" class="avatar-photo" alt="" draggable="false" />` : `<span>${escapeHtml(Array.from(ext.name.trim())[0] || "A")}</span>`}
@@ -19453,9 +20179,9 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   sortChatEntries(entries);
 
-  const mobSearchHits = q
+  const mobSearchHits = q && !pickingChats
     ? searchAllMessages(state, mobileMessagesQuery).filter((h) =>
-        matchesChatFilterForHit(h, effectiveFilter)
+        (!iosGroupOnly || h.kind === "group") && matchesChatFilterForHit(h, effectiveFilter)
       )
     : [];
   const mobHitsHtml =
@@ -19541,6 +20267,15 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       advLabels.push(effectiveGroupFilter === ACCOUNT_GROUP_UNGROUPED ? t("未分组") : effectiveGroupFilter);
     }
 
+    const visibleKeys = entries.map(e=>e.unreadKey!);
+    if (iosChatSelection) {
+      const visible = new Set(visibleKeys);
+      for (const k of iosChatSelection) if (!visible.has(k)) iosChatSelection.delete(k);
+      const count = iosChatSelection.size;
+      return iosInboxNav("messages", visibleKeys, count) + `
+        <div class="mobile-im-scroll im-scroll picking">${entries.map(e=>e.html).join("")}</div>
+        ${iosSelectionBar(false, count, [...iosChatSelection].some(k=>getUnreadCount(k)>0))}`;
+    }
     const pinnedEntries = entries.filter((e) => e.pinned);
     const recentEntries = entries.filter((e) => !e.pinned);
     const renderIosMsgGroup = (groupKey: string, label: string, list: ImEntry[]) => {
@@ -19577,28 +20312,18 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
               </div>
             </div>
           `
-        : `${renderChatMultiSelectBar(visibleAccountKeys, "mobile")}<div class="im-chat-list wx-mob-chat-list msg-list v2-clean ${chatMultiSelectMode ? "is-multi-select" : ""}">${
+        : `<div class="im-chat-list wx-mob-chat-list im-list">${
             pinnedEntries.length > 0 && recentEntries.length > 0
               ? `${renderIosMsgGroup("pinned", t("置顶会话"), pinnedEntries)}${renderIosMsgGroup("recent", t("最近会话"), recentEntries)}`
               : entries.map((e) => e.html).join("")
           }${mobHitsHtml}</div>`;
-
     return `
-      ${renderIosNavbar({
-        title: t("消息"),
-        leftHtml: `<button id="mobile-chat-multiselect-btn" class="ios-nav-btn ${chatMultiSelectMode ? "bold" : ""}" type="button">${chatMultiSelectMode ? tHtml("完成") : tHtml("多选")}</button>`,
-        rightHtml: `
-          <button id="ios-msg-filter-btn" class="ios-nav-btn icon-circle ${hasAdvFilter ? "filter-active" : ""}" type="button" aria-label="${tHtml("按平台或分组筛选")}">${IOS_ICONS.filter}</button>
-          <button id="mobile-quick-menu-btn" class="ios-nav-btn icon-circle" type="button" aria-label="${tHtml("快捷菜单")}">${IOS_ICONS.plus}</button>
-        `,
-      })}
-      <div class="mobile-im-scroll ios-msg-scroll" data-ios-dismiss-kb="1">
-        <div class="ios-large-title-wrap">
-          <h1 class="ios-large-title">${tHtml("消息")}</h1>
-        </div>
+      ${iosInboxNav("messages", visibleKeys, null, hasAdvFilter)}
+      <div class="mobile-im-scroll im-scroll" data-ios-dismiss-kb="1">
+        ${iosSearchInput("mobile-messages-search", mobileMessagesQuery, t("搜索账号、群聊或消息"))}
         <div class="msg-seg-wrap">
           <div class="ios-segmented" role="tablist" aria-label="${tHtml("会话视图切换")}">
-            <button class="tnum ${iosMsgBucket === "all" ? "active" : ""}" data-ios-msg-bucket="all" type="button" role="tab" aria-selected="${iosMsgBucket === "all"}">${tHtml("全部会话")}${unreadTotalCountAll > 0 ? ` · ${unreadTotalCountAll}` : ""}</button>
+            <button class="tnum ${iosMsgBucket === "all" ? "active" : ""}" data-ios-msg-bucket="all" type="button" role="tab" aria-selected="${iosMsgBucket === "all"}">${tHtml("全部会话")}</button>
             <button class="${iosMsgBucket === "group" ? "active" : ""}" data-ios-msg-bucket="group" type="button" role="tab" aria-selected="${iosMsgBucket === "group"}">${tHtml("多模型群聊")}</button>
           </div>
         </div>
@@ -19615,19 +20340,6 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
         ${conflictsHtml}
         ${iosBodyHtml}
       </div>
-      ${
-        !chatMultiSelectMode
-          ? `
-            <div class="msg-bottom-dock">
-              <div class="msg-bottom-search">
-                ${IOS_ICONS.search}
-                <input id="mobile-messages-search" type="search" placeholder="${tHtml("搜索账号、群聊或消息")}" value="${escapeHtml(mobileMessagesQuery)}" />
-                ${mobileMessagesQuery ? `<button id="mobile-messages-search-clear" class="ios-search-clear" type="button" aria-label="${tHtml("清除搜索")}">×</button>` : ""}
-              </div>
-            </div>
-          `
-          : ""
-      }
       ${renderMobileQuickMenu(state)}
       ${renderIosMsgFilterMenu(state, effectiveFilter, effectiveGroupFilter)}
     `;
@@ -19908,101 +20620,66 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
 
   if (isIosPlatform(state.platform)) {
     const providerMap = new Map(state.providers.map((p) => [p.id, p]));
-    const namedGroups = collectAllAccountGroupNames(state);
-    const hasUngrouped = state.accounts.some((a) => !normalizeAccountGroupName(a.groupName));
     const ungroupedLabel = t("未分组");
-    const sectionNames = [...namedGroups, ...(hasUngrouped ? [ungroupedLabel] : [])];
     const showUsed = iosQuotaDisplayMode === "used";
 
-    const sectionsHtml = sectionNames
-      .map((gName) => {
-        const list = state.accounts.filter((a) => {
-          const ag = normalizeAccountGroupName(a.groupName) || ungroupedLabel;
-          if (ag !== gName) return false;
-          if (!query) return true;
-          const prov = providerMap.get(a.providerId);
-          const pName = prov ? localizeProviderShortName(prov) : a.providerId;
-          const emailStr = resolveAccountEmail(a);
-          return (
-            a.alias.toLowerCase().includes(query) ||
-            emailStr.toLowerCase().includes(query) ||
-            pName.toLowerCase().includes(query) ||
-            ag.toLowerCase().includes(query)
-          );
-        });
-        if (list.length === 0) return "";
-        const collapsed = !forceExpand && iosContactsCollapsedSections.has(gName);
-        return `
-          <div class="ios-section">
-            <button class="ios-section-header ios-contact-sec-head" type="button" data-ios-toggle-contact-sec="${escapeHtml(gName)}">
-              <span>${escapeHtml(gName)} · <span class="tnum">${list.length}</span></span>
-              <span>${collapsed ? tHtml("展开") : tHtml("收起")}</span>
-            </button>
-            ${
-              collapsed
-                ? ""
-                : `<div class="ios-group">
-                    ${list
-                      .map((acc) => {
-                        const prov = providerMap.get(acc.providerId);
-                        const pShort = prov ? localizeProviderShortName(prov) : acc.providerId;
-                        const isLoggedOut = acc.authState === "logged_out";
-                        const presence = resolveAccountPresence(state, acc);
-                        const isLimited = presence.state === "limited";
-                        const detailUsed =
-                          !isLoggedOut &&
-                          typeof acc.quotaDetail?.planUsedPercent === "number" &&
-                          Number.isFinite(acc.quotaDetail.planUsedPercent)
-                            ? Math.max(0, Math.min(100, Math.round(acc.quotaDetail.planUsedPercent)))
-                            : null;
-                        const rawPct =
-                          !isLoggedOut &&
-                          typeof acc.quotaPercent === "number" &&
-                          Number.isFinite(acc.quotaPercent)
-                            ? Math.max(0, Math.min(100, Math.round(acc.quotaPercent)))
-                            : null;
-                        const usedPct = detailUsed ?? rawPct;
-                        const statusTxt = isLoggedOut
-                          ? t("需登录")
-                          : isLimited
-                            ? t("已限流")
-                            : usedPct === null
-                              ? t("额度未知")
-                              : showUsed
-                                ? t("已用 {0}%", usedPct)
-                                : t("剩余 {0}%", 100 - usedPct);
-                        const statusCls = isLoggedOut
-                          ? "ios-status-err"
-                          : isLimited
-                            ? "ios-status-warn"
-                            : "";
-                        const pipCls = isLoggedOut ? "err" : isLimited ? "warn" : "";
-                        const accEmail = resolveAccountEmail(acc);
-                        const subText = accEmail
-                          ? `${pShort} · ${accEmail}`
-                          : pShort;
-                        return `
-                          <button class="ios-row ios-contact-acc-row" type="button" data-ios-open-profile-provider="${escapeHtml(acc.providerId)}" data-ios-open-profile-uuid="${escapeHtml(acc.uuid)}">
-                            <span class="ios-contact-av-wrap">
-                              ${renderMemberAvatarNode(state, acc, localizeAccountAlias(acc.alias), "ios-contact-av")}
-                              ${pipCls ? `<span class="ios-contact-status-pip ${pipCls}"></span>` : ""}
-                            </span>
-                            <div class="ios-row-body">
-                              <div class="ios-row-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
-                              <div class="ios-row-sub">${escapeHtml(subText)}</div>
-                            </div>
-                            <span class="ios-row-detail tnum ${statusCls}">${escapeHtml(statusTxt)}</span>
-                            ${IOS_ICONS.chevron}
-                          </button>
-                        `;
-                      })
-                      .join("")}
-                  </div>`
-            }
-          </div>
-        `;
-      })
-      .join("");
+    const byPlatform = iosContactsGroupMode === "platform";
+    const accounts = state.accounts.filter(a => {
+      const prov = providerMap.get(a.providerId);
+      if (prov && !prov.enabled) return false;
+      return !query || [a.alias, resolveAccountEmail(a), prov ? localizeProviderShortName(prov) : a.providerId,
+        normalizeAccountGroupName(a.groupName) || ungroupedLabel].some(value=>value.toLowerCase().includes(query));
+    });
+    const keyFor = (a: AccountRecord) => proxyHealthKey(a.providerId,a.uuid);
+    const keys = accounts.map(keyFor);
+    const selecting = chatMultiSelectMode;
+    if (selecting) {
+      iosContactKeys = keys;
+      const available = new Set(keys);
+      for (const k of chatSelectedAccountKeys) if (!available.has(k)) chatSelectedAccountKeys.delete(k);
+    }
+    const renderContactRow = (a: AccountRecord) => {
+      const key = keyFor(a);
+      const selected = chatSelectedAccountKeys.has(key);
+      const provider = providerMap.get(a.providerId);
+      const label = byPlatform ? normalizeAccountGroupName(a.groupName) || ungroupedLabel
+        : provider ? localizeProviderShortName(provider) : a.providerId;
+      const mode = usesNativeDirectStage(a) ? t("协议") : t("网页");
+      const presence = resolveAccountPresence(state,a);
+      const issue = a.authState === "logged_out" ? t("需重新登录") : presence.state === "limited" ? t("已限额") : "";
+      const used = a.quotaDetail?.planUsedPercent ?? (a.quotaPercent == null ? null : 100 - a.quotaPercent);
+      const pct = used == null || !Number.isFinite(used) ? null : Math.round(Math.min(100,Math.max(0,showUsed ? used : 100-used)));
+      const attrs = selecting ? `data-chat-select-key="${escapeHtml(key)}" aria-pressed="${selected}"` :
+        `data-ios-open-profile-provider="${escapeHtml(a.providerId)}" data-ios-open-profile-uuid="${escapeHtml(a.uuid)}"`;
+      return `<button type="button" class="im-item" ${attrs}>
+        ${selecting ? iosCheck(selected) : ""}${iosAccountFace(state,a,true)}
+        <span class="im-body"><strong>${escapeHtml(localizeAccountAlias(a.alias))}</strong><span>${escapeHtml(label)} · ${escapeHtml(mode)}</span></span>
+        ${issue ? `<span class="im-problem">${escapeHtml(issue)}</span>` : pct === null ? "" : `<span class="im-meter">${showUsed ? tHtml("已用 {0}%",pct) : tHtml("剩余 {0}%",pct)}<progress max="100" value="${pct}"></progress></span>`}
+      </button>`;
+    };
+    const sections = new Map<string,AccountRecord[]>();
+    if (byPlatform) for (const p of state.providers) sections.set(p.id,[]);
+    else for (const name of collectAllAccountGroupNames(state)) sections.set(name,[]);
+    for (const a of accounts) {
+      const group = byPlatform ? a.providerId : normalizeAccountGroupName(a.groupName) || ungroupedLabel;
+      if (!sections.has(group)) sections.set(group,[]);
+      sections.get(group)!.push(a);
+    }
+    const sectionsHtml = [...sections].map(([group,list])=>{
+      if (!list.length) return "";
+      const provider = byPlatform ? providerMap.get(group) : undefined;
+      const label = provider ? localizeProviderShortName(provider) : group;
+      const key = byPlatform ? "plat:" + group : "custom:" + group;
+      const collapsible = !selecting && !forceExpand;
+      const collapsed = collapsible && iosContactsCollapsedSections.has(key);
+      const count = list.filter(a=>chatSelectedAccountKeys.has(keyFor(a))).length;
+      const head = `<span>${collapsible ? IOS_ICONS.chevronDown : ""}${escapeHtml(label)}</span><span>${count ? tHtml("已选 {0} / {1}",count,list.length) : list.length}</span>`;
+      return `${collapsible ? `<button class="im-section" type="button" data-ios-toggle-contact-sec="${escapeHtml(key)}" aria-expanded="${!collapsed}">${head}</button>` : `<div class="im-section${count ? " has-selection" : ""}">${head}</div>`}
+        ${collapsed ? "" : list.map(renderContactRow).join("")}`;
+    }).join("");
+    if (selecting) return iosInboxNav("contacts",keys,chatSelectedAccountKeys.size) +
+      `<div class="mobile-im-scroll im-scroll picking">${sectionsHtml}</div>` +
+      iosSelectionBar(true,chatSelectedAccountKeys.size,false,chatMultiSelectDeleting);
 
     const iosExtHtml =
       filteredExts.length > 0
@@ -20036,29 +20713,23 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
         `
         : "";
 
-    const hasAnyContent = Boolean(sectionsHtml.trim() || iosExtHtml.trim());
-
+    const groupRows = filteredGroups.map(g=>`<button type="button" class="im-item" data-select-group-id="${escapeHtml(g.id)}">${iosTeam(state,g)}
+      <span class="im-body"><strong>${escapeHtml(g.name)}</strong><span>${tHtml("{0} 位成员",g.members.length)}</span></span>${IOS_ICONS.chevron}</button>`).join("");
+    const hasAnyContent = Boolean(sectionsHtml.trim() || iosExtHtml.trim() || groupRows);
     return `
-      ${renderIosNavbar({
-        title: t("联系人"),
-        leftHtml: `<button class="ios-nav-btn" data-open-account-groups="all" type="button">${tHtml("分组")}</button>`,
-        rightHtml: `<button id="ios-contacts-add-btn" class="ios-nav-btn icon-circle" type="button" aria-label="${tHtml("添加账号")}">${IOS_ICONS.plus}</button>`,
-      })}
-      <div class="mobile-im-scroll" data-ios-dismiss-kb="1">
-        <div class="ios-large-title-wrap">
-          <h1 class="ios-large-title">${tHtml("联系人")}</h1>
-        </div>
-        <div class="ios-search-wrap">
-          <div class="ios-search-box">
-            ${IOS_ICONS.search}
-            <input id="mobile-contact-search" type="search" placeholder="${tHtml("搜索账号、邮箱或 API Agent")}" value="${escapeHtml(mobileContactQuery)}" />
-            ${mobileContactQuery ? `<button id="mobile-contact-search-clear" class="ios-search-clear" type="button" aria-label="${tHtml("清空")}">×</button>` : ""}
+      ${iosInboxNav("contacts", keys, null)}
+      <div class="mobile-im-scroll im-scroll" data-ios-dismiss-kb="1">
+        ${iosSearchInput("mobile-contact-search", mobileContactQuery,t("搜索平台、账号、分组或群聊"))}
+        <div class="ios-contacts-mode-wrap">
+          <div class="ios-segmented" role="tablist" aria-label="${tHtml("联系人分组方式")}">
+            <button class="${iosContactsGroupMode === "platform" ? "active" : ""}" data-ios-contact-group-mode="platform" type="button" role="tab" aria-selected="${iosContactsGroupMode === "platform"}">${tHtml("按平台分组")}</button>
+            <button class="${iosContactsGroupMode === "custom" ? "active" : ""}" data-ios-contact-group-mode="custom" type="button" role="tab" aria-selected="${iosContactsGroupMode === "custom"}">${tHtml("自定义分组")}</button>
           </div>
         </div>
         ${conflictsHtml}
         ${
           hasAnyContent
-            ? `${sectionsHtml}${iosExtHtml}`
+            ? `${sectionsHtml}${groupRows ? `<div class="im-section">${tHtml("协作群聊")}<span>${filteredGroups.length}</span></div>${groupRows}` : ""}${iosExtHtml}`
             : `
               <div class="ios-empty-state">
                 <div class="ios-empty-title">${query ? tHtml("没有匹配的账号") : tHtml("暂无账号")}</div>
@@ -20124,7 +20795,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
     const curVer = updateState.result?.currentVersion || "0.9.15";
     const themeTxt =
       themeMode === "dark" ? t("深色") : themeMode === "light" ? t("浅色") : t("跟随系统");
-    const welfareHtml = renderMobileWelfareEntry();
     return `
       ${renderIosNavbar({ title: t("设置") })}
       <div class="mobile-im-scroll">
@@ -20203,8 +20873,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
           </div>
         </div>
 
-        ${welfareHtml ? `<div class="ios-section">${welfareHtml}</div>` : ""}
-
         <div class="ios-section">
           <div class="ios-group">
             <button class="ios-row" type="button" data-ios-open-settings="network">
@@ -20232,6 +20900,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
           </div>
           <div class="ios-section-footer">${tHtml("隐私优先：所有凭据与会话默认仅保存在本机钥匙串与沙盒中；同步需由你主动配置通道。")}</div>
         </div>
+        ${renderIosLowPriorityWelfareRow()}
       </div>
     `;
   }
@@ -20847,7 +21516,7 @@ function chatPage(state: ManagerSnapshot, owner: string, recent: GroupChatMessag
   };
 }
 
-function renderHistory({ owner, before, history }: ReturnType<typeof chatPage>): string {
+function renderHistory({ owner, before, history }: ReturnType<typeof chatPage>, iosGroup?: ManagerSnapshot): string {
   const button = before > 0
     ? `<button class="mini-link-btn" type="button" data-history-owner="${escapeHtml(owner)}" data-history-before="${before}">${tHtml("加载更早的消息")}</button>`
     : "";
@@ -20855,12 +21524,25 @@ function renderHistory({ owner, before, history }: ReturnType<typeof chatPage>):
     const name = message.role === "user" ? t("我") : message.senderName;
     const role = message.role === "user" ? "user" : "assistant";
     const content = message.noteActions?.length ? stripNoteActionBlocksForDisplay(message.content) : message.content;
+    let header = `<div class="group-msg-head">${escapeHtml(name)} · ${escapeHtml(formatChatDividerTime(message.createdAtMs))}</div>`;
+    let face = "";
+    if (iosGroup) {
+      header = "";
+      if (role === "assistant") {
+        const sender = resolveGroupMessageSenderName(iosGroup, message);
+        const avatar = message.sender ? iosMemberFace(iosGroup, message.sender) : iosFace(sender);
+        face = `<span class="group-msg-avatar-btn">${avatar}</span>`;
+        header = `<div class="group-msg-head"><span class="group-msg-name" data-im-provider="${escapeHtml(message.sender?.providerId || "")}">${escapeHtml(sender)}</span></div>`;
+      }
+    }
     return `<div class="group-msg ${role}" data-msg-id="${escapeHtml(message.id)}">
-      <div class="group-msg-col">
-        <div class="group-msg-head">${escapeHtml(name)} · ${escapeHtml(formatChatDividerTime(message.createdAtMs))}</div>
+      ${face}
+      <div class="${iosGroup && role === "user" ? "group-msg-user-col" : "group-msg-col"}">
+        ${header}
         <div class="group-bubble ${role}">
           <div class="group-msg-text md-rendered">${renderMessageTextWithMentions(content || message.error || "", [])}</div>
           ${renderMessageMediaHtml(message.media ?? [])}
+          ${iosGroup ? iosBubbleTime(message.createdAtMs, false) : ""}
         </div>
       </div>
     </div>`;
@@ -22035,11 +22717,15 @@ async function openCreateGroupModal(state: ManagerSnapshot): Promise<void> {
 }
 
 async function openEditGroupModal(group: GroupChatRecord): Promise<void> {
+  const initialMembers = group.members.map((m) => ({ providerId: m.providerId, uuid: m.uuid }));
+  iosGroupEditProviderFilter = "all";
+  iosGroupEditDirtyGuardOpen = false;
+  iosGroupEditInitialSig = computeGroupEditSig(group.name, initialMembers);
   await setModal({
     kind: "group",
     group,
     nameDraft: group.name,
-    selectedMembers: group.members.map((m) => ({ providerId: m.providerId, uuid: m.uuid })),
+    selectedMembers: initialMembers,
   });
 }
 
@@ -22798,7 +23484,38 @@ function renderGroupTaskSummaryBarHtml(state: ManagerSnapshot, group: GroupChatR
   `;
 }
 
+function iosHistoryBody(state:ManagerSnapshot, group:GroupChatRecord):string {
+  const query=iosHistoryQuery || "";
+  const page=chatPage(state, "group:"+group.id, group.messages, "");
+  const media = (tab:string,icon:string,title:string)=>`<button type="button" data-ios-open-chat-media="${tab}" data-ios-cm-mode="group" data-ios-cm-key="${escapeHtml(group.id)}">${icon}${escapeHtml(title)}</button>`;
+  return `<div class="im-history-media" ${query.trim()?"hidden":""}>${media("images",IOS_ICONS.photo,t("图片"))}${media("files",IOS_ICONS.folder,t("文件"))}</div>
+    <div id="im-results">${iosHistoryMatches(state,group,query)}</div>
+    ${page.before>0?`<button type="button" class="im-older" id="im-older">${tHtml("加载更早的消息")}</button>`:""}`;
+}
+
+function iosHistoryMatches(state:ManagerSnapshot, group:GroupChatRecord, query:string):string {
+  const messages = earlierMessages?.owner === "group:"+group.id ? [...earlierMessages.messages,...group.messages] : group.messages;
+  return iosHistoryResults(messages,query,
+    m=>m.role==="user"?t("我"):resolveGroupMessageSenderName(state,m),
+    m=>m.sender ? iosMemberFace(state,m.sender) : `<span class="im-me">${m.role==="user"?tHtml("我"):"AI"}</span>`);
+}
+function iosBackFromSettings():void {
+  if (iosHistoryQuery!==null) iosHistoryQuery=null;
+  else iosChatSettingsOpen=null;
+  iosChatSettingsConfirmAction=null;
+  render();
+}
+
+function iosRoundTitle(group:GroupChatRecord,label:string,content="",warning=false):string {
+  return `<button type="button" class="group-round-toggle im-room-title" aria-expanded="${groupRoundExpanded}">
+    <strong>${escapeHtml(group.name)}</strong><span>${tHtml("{0} 位成员",group.members.length)}
+    ${label?` · <span class="${warning?"im-problem":""}">${escapeHtml(label)}</span>`:""}${IOS_ICONS.chevronDown}</span>
+    </button>${groupRoundExpanded ? `<div class="im-round">${content || `<span>${tHtml("暂无本轮回复")}</span>`}</div>` : ""}`;
+}
+
 function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatRecord): string {
+  const ios = isIosPlatform(state.platform);
+  const empty = ios ? iosRoundTitle(group,"",renderGroupTaskSummaryBarHtml(state,group)) : "";
   let lastUserIdx = -1;
   for (let i = group.messages.length - 1; i >= 0; i -= 1) {
     if (group.messages[i].role === "user") {
@@ -22806,7 +23523,7 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
       break;
     }
   }
-  if (lastUserIdx < 0) return "";
+  if (lastUserIdx < 0) return empty;
   const lastUser = group.messages[lastUserIdx];
   const byUserMsg = group.messages.filter(
     (m) => m.role === "assistant" && m.task?.userMsgId === lastUser.id
@@ -22815,7 +23532,7 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
     byUserMsg.length > 0
       ? byUserMsg
       : group.messages.slice(lastUserIdx + 1).filter((m) => m.role === "assistant");
-  if (roundMsgs.length === 0) return "";
+  if (roundMsgs.length === 0) return empty;
 
   const latestByMember = new Map<string, GroupChatMessage>();
   for (const m of roundMsgs) {
@@ -22823,7 +23540,7 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
     latestByMember.set(key, m);
   }
   const entries = Array.from(latestByMember.values());
-  const visible = entries.slice(0, 8);
+  const visible = ios ? entries : entries.slice(0, 8);
   const overflow = entries.length - visible.length;
   const chipsHtml = visible
     .map((m) => {
@@ -22841,7 +23558,7 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
         badge = t("输入中");
       } else if (m.status === "waiting_approval" || m.status === "needs_auth") {
         cls = "warn";
-        badge = t("待确认");
+        badge = ios && m.status==="needs_auth" ? t("待授权") : t("待确认");
       } else if (m.status === "error") {
         const stopped = m.stageLabel === "已手动停止" || Boolean(m.error?.includes("停止"));
         cls = "err";
@@ -22859,6 +23576,13 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
     const warnN = entries.filter((m) => m.status === "waiting_approval" || m.status === "needs_auth" || m.stageLabel === "已拦截空转").length;
     const errN = entries.filter((m) => m.status === "error").length;
     const doneN = entries.length - activeN - warnN - errN;
+    if (ios) {
+      const auth = entries.some(m => m.status === "needs_auth");
+      const stopped=entries.some(m=>m.status==="error" && (m.stageLabel==="已手动停止" || m.error?.includes("停止")));
+      const status = auth ? t("待授权") : entries.some(m=>m.status==="waiting_approval") ? t("待确认") :
+        activeN ? t("进行中 {0}/{1}",doneN,entries.length) : errN || warnN ? stopped ? t("已停止") : t("受阻") : t("本轮已完成");
+      return iosRoundTitle(group,status,chipsHtml + renderGroupTaskSummaryBarHtml(state,group),auth || !!(errN || warnN));
+    }
     const parts = [
       activeN > 0 ? `<span class="group-round-sum active">${escapeHtml(t("{0} 进行中", activeN))}</span>` : "",
       warnN > 0 ? `<span class="group-round-sum warn">${escapeHtml(t("{0} 待确认", warnN))}</span>` : "",
@@ -22889,7 +23613,14 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
 }
 
 function renderGroupLiveStatusSlotHtml(state: ManagerSnapshot, group: GroupChatRecord): string {
-  return renderGroupTaskSummaryBarHtml(state, group) + renderGroupRoundStatusBarHtml(state, group);
+  return (isIosPlatform(state.platform) ? "" : renderGroupTaskSummaryBarHtml(state, group)) + renderGroupRoundStatusBarHtml(state, group);
+}
+
+function iosBubbleTime(createdAtMs: number, hasActions = true): string {
+  const time = escapeHtml(iosRowTime(createdAtMs));
+  return hasActions
+    ? `<button type="button" class="im-time" aria-label="${time}，${tHtml("消息操作")}" aria-expanded="false">${time}</button>`
+    : `<time class="im-time">${time}</time>`;
 }
 
 function renderGroupMessagesHtml(
@@ -22898,6 +23629,7 @@ function renderGroupMessagesHtml(
   memberAliases: string[],
   page = chatPage(state, `group:${activeGroup.id}`, activeGroup.messages, groupSearchQuery.trim().toLowerCase())
 ): string {
+  const ios = isIosPlatform(state.platform);
   const groupAliasCounts = new Map<string, number>();
   for (const m of activeGroup.members) {
     const meta = resolveMemberMeta(state, m);
@@ -22905,7 +23637,7 @@ function renderGroupMessagesHtml(
     groupAliasCounts.set(k, (groupAliasCounts.get(k) ?? 0) + 1);
   }
   let prevGroupMsgMs: number | null = null;
-  return renderHistory(page) + (activeGroup.messages.length === 0
+  return renderHistory(page, ios ? state : undefined) + (activeGroup.messages.length === 0
     ? `
       <div class="group-empty-chat">
         <div class="group-empty-title">${tHtml("群聊已就绪")}</div>
@@ -22978,6 +23710,7 @@ function renderGroupMessagesHtml(
                       ${quotedRefHtml}
                       ${userTextHtml}
                       ${userMediaHtml}
+                      ${ios ? iosBubbleTime(msg.createdAtMs) : ""}
                       <div class="group-save-ctx-wrap">
                         <button class="group-pin-icon-btn" data-resend-group-msg-id="${escapeHtml(msg.id)}" data-tooltip="${tHtml("重发消息")}" aria-label="${tHtml("重发消息")}" type="button" ${groupSending ? "disabled" : ""}>${ICON_REFRESH}</button>
                         ${quoteUserBtnHtml}
@@ -22987,7 +23720,7 @@ function renderGroupMessagesHtml(
                       </div>
                     </div>
                   </div>
-                  ${renderUserAvatarHtml()}
+                  ${ios ? "" : renderUserAvatarHtml()}
                 </div>
               `;
             }
@@ -23153,11 +23886,11 @@ function renderGroupMessagesHtml(
               ${timeDividerHtml}
               <div class="group-msg assistant" data-msg-id="${escapeHtml(msg.id)}">
                 <button class="group-msg-avatar-btn" type="button" title="${meta?.isExternal ? t("点击编辑「{0}」配置", escapeHtml(senderDisplayName)) : t("点击切换到「{0}」原生会话页", escapeHtml(senderDisplayName))}" ${jumpAttrs}>
-                  ${renderMemberAvatarNode(state, meta?.acc, senderDisplayName, "", meta?.ext?.kind, meta?.ext?.avatarUrl)}
+                  ${ios ? senderKey ? iosMemberFace(state,senderKey) : iosFace(senderDisplayName) : renderMemberAvatarNode(state, meta?.acc, senderDisplayName, "", meta?.ext?.kind, meta?.ext?.avatarUrl)}
                 </button>
                 <div class="group-msg-col">
                   <div class="group-msg-head">
-                    <span class="group-msg-name">${escapeHtml(senderDisplayName)}</span>
+                    <span class="group-msg-name" data-im-provider="${escapeHtml(senderKey?.providerId || "")}">${escapeHtml(senderDisplayName)}</span>
                     ${meta ? `<span class="group-provider-tag">${escapeHtml(meta.providerShort)}</span>` : ""}
                     ${msg.autoRoutedChannel ? `<span class="group-auto-pill" title="${tHtml("由渠道按剩余额度自动选号")}">${tHtml("自动选号")}</span>` : ""}
                     ${stagePill}
@@ -23173,6 +23906,7 @@ function renderGroupMessagesHtml(
                       ${canContinueCommander ? `<button class="mini-btn primary-text" data-retry-msg-id="${escapeHtml(msg.id)}" data-continue-commander type="button">${tHtml("继续指挥")}</button>` : ""}
                       ${canSummarizeAgain ? `<button class="mini-btn" data-retry-msg-id="${escapeHtml(msg.id)}" type="button">${tHtml("重新汇总")}</button>` : ""}
                     </div>` : ""}
+                    ${ios ? iosBubbleTime(msg.createdAtMs, !!pinHoverAction) : ""}
                     ${pinHoverAction}
                   </div>
                 </div>
@@ -23452,7 +24186,16 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
     ? `<div class="workflow-hark-hint">${escapeHtml(harkWorkflowHint)}</div>`
     : "";
 
-  const mobileHeaderHtml = `
+  const mobileHeaderHtml = isIosPlatform(state.platform)
+    ? `
+    <div class="im-sky" aria-hidden="true">${lakeArt}</div>
+    <div class="im-room">
+      <button id="mobile-group-back-btn" type="button" aria-label="${tHtml("返回消息列表")}">${IOS_ICONS.back}</button>
+      <div id="group-live-status-slot">${renderGroupLiveStatusSlotHtml(state,activeGroup)}</div>
+      <button type="button" data-ios-open-chat-settings="group" data-ios-cs-key="${escapeHtml(activeGroup.id)}" aria-label="${tHtml("群聊信息")}">${IOS_ICONS.ellipsis}</button>
+    </div>
+  `
+    : `
     <div class="group-chat-header wx-mob-group-header">
       <div class="wx-mob-group-top-row">
         <div class="wx-mob-group-left">
@@ -23462,7 +24205,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
         </div>
         <div class="wx-mob-group-right">
           <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
-          ${isIosPlatform(state.platform) ? `<button class="wx-hdr-btn icon-only" type="button" data-ios-open-chat-settings="group" data-ios-cs-key="${escapeHtml(activeGroup.id)}" aria-label="${tHtml("群聊设置")}">${IOS_ICONS.ellipsis}</button>` : `<button id="mobile-group-tools-toggle-btn" class="wx-hdr-btn icon-only ${mobileGroupToolsOpen ? "active" : ""}" type="button" title="${tHtml("群成员与工具")}">${ICON_MORE_DOTS}</button>`}
+          <button id="mobile-group-tools-toggle-btn" class="wx-hdr-btn icon-only ${mobileGroupToolsOpen ? "active" : ""}" type="button" title="${tHtml("群成员与工具")}">${ICON_MORE_DOTS}</button>
         </div>
       </div>
       ${
@@ -23534,7 +24277,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
   `;
 
   return `
-    <main class="group-chat-stage">
+    <main class="group-chat-stage${isIosPlatform(state.platform) ? " im-thread":""}">
       ${isMobile ? mobileHeaderHtml : desktopHeaderHtml}
       ${
         groupSearchOpen
@@ -23547,7 +24290,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
       }
       <div class="group-messages" data-chat-scroll-key="group:${escapeHtml(activeGroup.id)}">${msgsHtml}</div>
       <div class="group-composer ${!isMobile ? "wx-group-composer" : ""}">
-        <div id="group-live-status-slot">${renderGroupLiveStatusSlotHtml(state, activeGroup)}</div>
+        ${isIosPlatform(state.platform) ? "" : `<div id="group-live-status-slot">${renderGroupLiveStatusSlotHtml(state, activeGroup)}</div>`}
         ${
           !isMobile
             ? `
@@ -23610,7 +24353,108 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
               : ""
           }
           `
-            : `
+            : isIosPlatform(state.platform)
+              ? (() => {
+                  const wfLabel =
+                    workflowMode === "review"
+                      ? t("评审流")
+                      : workflowMode === "a2a_relay"
+                        ? t("A2A 接力")
+                        : workflowMode === "commander"
+                          ? t("指挥官")
+                          : t("并行");
+
+                  const stopInlineHtml = renderGroupStopButtonHtml(activeGroup, true);
+                  pendingIosGroupCollabSheetHtml = iosGroupCollabSheetOpen
+                    ? `
+                      <div id="ios-group-collab-backdrop" class="v2-sheet-backdrop">
+                        <div id="ios-group-collab-sheet" class="v2-sheet-panel ios-collab-sheet" role="dialog" aria-modal="true" aria-label="${tHtml("协作与目标成员配置")}">
+                          <div class="v2-sheet-grabber-wrap"><div class="v2-sheet-grabber"></div></div>
+                          <div class="v2-sheet-header">
+                            <span class="v2-sheet-btn muted"></span>
+                            <div class="v2-sheet-title">${tHtml("协作与目标成员")}</div>
+                            <button id="ios-group-collab-done-btn" class="v2-sheet-btn right" type="button">${tHtml("完成")}</button>
+                          </div>
+                          <div class="v2-sheet-scroll ios-sheet-scroll">
+                            <div class="ios-section">
+                              <div class="ios-section-header"><span>${tHtml("工作流模式")}</span></div>
+                              <div class="ios-collab-seg-wrap">
+                                <div class="ios-segmented">
+                                  <button class="${workflowMode === "parallel" ? "active" : ""}" data-workflow-mode="parallel" type="button">${tHtml("并行")}</button>
+                                  <button class="${workflowMode === "review" ? "active" : ""}" data-workflow-mode="review" type="button">${tHtml("评审流")}</button>
+                                  <button class="${workflowMode === "a2a_relay" ? "active" : ""}" data-workflow-mode="a2a_relay" type="button">${tHtml("A2A")}</button>
+                                  <button class="${workflowMode === "commander" ? "active" : ""}" data-workflow-mode="commander" type="button">${tHtml("指挥官")}</button>
+                                </div>
+                              </div>
+                            </div>
+                            ${commanderSelectHtml ? `<div class="ios-section"><div class="ios-section-header"><span>${tHtml("指挥官成员")}</span></div><div class="ios-group ios-collab-select-wrap">${commanderSelectHtml}</div></div>` : ""}
+                            <div class="ios-section">
+                              <div class="ios-section-header"><span>${tHtml("协作参数")}</span></div>
+                              <div class="ios-group">
+                                <div class="ios-row static no-icon">
+                                  <div class="ios-row-body">
+                                    <div class="ios-row-title">${tHtml("成员互看上下文")}</div>
+                                    <div class="ios-row-sub">${tHtml("关闭后各成员盲测作答，互不可见")}</div>
+                                  </div>
+                                  <button class="ios-switch ${crossMemberContext ? "on" : ""}" data-toggle-cross-ctx="1" role="switch" aria-checked="${crossMemberContext}" type="button"></button>
+                                </div>
+                                ${
+                                  workflowMode === "a2a_relay"
+                                    ? `<div class="ios-row static no-icon">
+                                        <div class="ios-row-body">
+                                          <div class="ios-row-title">${tHtml("允许接力退回")}</div>
+                                          <div class="ios-row-sub">${tHtml("下游成员可 @ 前序成员退回修改")}</div>
+                                        </div>
+                                        <button class="ios-switch ${allowRelayReturn ? "on" : ""}" data-toggle-relay-return="1" role="switch" aria-checked="${allowRelayReturn}" type="button"></button>
+                                      </div>`
+                                    : ""
+                                }
+                                ${
+                                  workflowMode === "a2a_relay" || workflowMode === "commander"
+                                    ? `<div class="ios-row static no-icon">
+                                        <div class="ios-row-body"><div class="ios-row-title">${workflowMode === "commander" ? tHtml("最大轮次上限") : tHtml("最大接力跳数")}</div></div>
+                                        <div class="ios-collab-hops">
+                                          <button class="ios-chip ${maxRelayHops === 2 ? "active" : ""}" data-relay-hops="2" type="button">2</button>
+                                          <button class="ios-chip ${maxRelayHops === 5 ? "active" : ""}" data-relay-hops="5" type="button">5</button>
+                                          <button class="ios-chip ${maxRelayHops === 8 ? "active" : ""}" data-relay-hops="8" type="button">8</button>
+                                          <input id="group-max-hops-input" class="group-hops-input ios-collab-hops-input" type="number" min="1" max="15" value="${maxRelayHops}" aria-label="${tHtml("接力上限")}" />
+                                        </div>
+                                      </div>`
+                                    : ""
+                                }
+                              </div>
+                            </div>
+                            ${harkWorkflowHintHtml ? `<div class="ios-section">${harkWorkflowHintHtml}</div>` : ""}
+                            <div class="ios-section">
+                              <div class="ios-section-header"><span>${tHtml("目标回复成员")}</span></div>
+                              <div class="ios-collab-targets-card">
+                                <div class="ios-collab-targets">
+                                  <button class="group-target-chip ${selectedTargets.length === 0 && selectedAutoIds.length === 0 ? "active" : ""}" data-group-target="all" type="button">${tHtml("全体成员")}</button>
+                                  ${desktopTargetChipsHtml}
+                                </div>
+                              </div>
+                              <div id="group-target-hint" class="ios-section-footer">${escapeHtml(targetHint)}</div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    `
+                    : "";
+                  return `
+                    <div class="ios-group-collab-bar">
+                      <button id="ios-group-collab-trigger-btn" class="ios-group-collab-pill" type="button" aria-expanded="${iosGroupCollabSheetOpen}">
+                        ${IOS_ICONS.users}
+                        <span class="ios-collab-summary">${escapeHtml(wfLabel)} · ${escapeHtml(selectedTargetLabel)}</span>
+                        ${IOS_ICONS.chevronDown}
+                      </button>
+                      <div class="ios-group-collab-right">
+                        ${stopInlineHtml}
+                        <button id="ios-group-at-trigger-btn" class="ios-group-at-btn" type="button">@ ${tHtml("点名")}</button>
+                      </div>
+                    </div>
+                  `;
+                })()
+              : `
         <div class="group-workflow-bar">
           <div class="workflow-mode-group">
             <span class="workflow-label">${tHtml("模式")}</span>
@@ -23726,10 +24570,10 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 id="group-chat-input"
                 class="group-chat-input"
                 rows="1"
-                placeholder="${isMobilePlatform(state.platform) ? t("输入消息，@ 点名…") : t("输入消息，输入 @ 可点名成员，输入 / 可调出提示词模板（Enter 发送，Shift+Enter 换行）")}"
+                placeholder="${isIosPlatform(state.platform) ? t("发消息") : isMobilePlatform(state.platform) ? t("输入消息，@ 点名…") : t("输入消息，输入 @ 可点名成员，输入 / 可调出提示词模板（Enter 发送，Shift+Enter 换行）")}"
               >${escapeHtml(draftVal)}</textarea>
             </div>
-            <button id="group-send-btn" class="btn primary group-send-btn" type="button" ${groupSending ? "disabled" : ""}>${groupSending ? t("发送中…") : t("发送")}</button>
+            <button id="group-send-btn" class="btn primary group-send-btn" aria-label="${tHtml("发送")}" type="button" ${groupSending ? "disabled" : ""}>${isIosPlatform(state.platform)?IOS_ICONS.send:groupSending ? t("发送中…") : t("发送")}</button>
           </div>
           ${isIosPlatform(state.platform) ? renderIosChatTrayPanel({ open: iosChatTrayOpen, mode: "group", english: getLanguage() === "en" }) : ""}
         </div>
@@ -23753,6 +24597,15 @@ function render(): void {
     }
     imeComposing = false;
     pendingRenderAfterComposition = false;
+  }
+  if (snapshot.platform === "ios" && !iosHiddenLoaded) {
+    iosHiddenLoaded = true;
+    try {
+      const entries: unknown = JSON.parse(localStorage.getItem(iosHiddenKey) || "[]");
+      if (Array.isArray(entries)) for(const pair of entries) {
+        if(Array.isArray(pair) && typeof pair[0]==="string" && Number.isFinite(pair[1])) iosRemoved.set(pair[0],pair[1]);
+      }
+    } catch { /* Ignore invalid local list preferences. */ }
   }
   document.documentElement.dataset.platform = snapshot.platform;
   const sameModal = modal.kind !== "none" && modal.kind === lastRenderedModalKind;
@@ -23806,6 +24659,8 @@ function render(): void {
     "ext-agent-workdir-input",
     "group-chat-input",
     "group-search-input",
+    "im-search",
+    "im-group-name",
     "cue-direct-input",
     "direct-search-input",
     "cue-token-input",
@@ -23892,7 +24747,7 @@ function render(): void {
   const provider = currentProvider(snapshot);
   const isMobile = isMobilePlatform(snapshot.platform);
   const isGroupsView = viewMode === "groups";
-  const anyGroupNeedsAuth = snapshot.groupChats.some(groupHasNeedsAuth);
+  const anyGroupNeedsAuth = snapshot.groupChats.some(g => (!isIosPlatform(snapshot!.platform) || !iosRemoved.has(unreadKeyForGroup(g.id))) && groupHasNeedsAuth(g));
   const unreadTotal = totalUnreadCount();
   const hasAppUpdate = Boolean(
     updateState.result?.hasUpdate ||
@@ -23980,18 +24835,38 @@ function render(): void {
           })
         : "";
     const iosChatSettingsHtml =
-      onIosRoot && iosChatSettingsOpen
-        ? renderIosChatSettingsPage({
-            state: snapshot,
-            mode: iosChatSettingsOpen.mode,
-            key: iosChatSettingsOpen.key,
-            pinned: desktopPinnedIds.has(
+      onIosRoot && iosChatSettingsOpen && (modal.kind === "none" || modal.kind === "cue-auth")
+        ? (() => {
+            const csGrp =
               iosChatSettingsOpen.mode === "group"
-                ? `group:${iosChatSettingsOpen.key}`
-                : `acc:${iosChatSettingsOpen.key}`
-            ),
-            english: isEng,
-          })
+                ? snapshot.groupChats.find((g) => g.id === iosChatSettingsOpen!.key)
+                : undefined;
+            if(csGrp && iosHistoryQuery!==null) return `<div class="ios-pushed-backdrop"></div>
+              <div id="ios-chat-settings-page" class="ios-pushed-page im-history" role="dialog" aria-modal="true" aria-label="${tHtml("查找聊天记录")}">
+                ${renderIosNavbar({title:t("查找聊天记录"),backLabel:t("返回"),backId:"ios-chat-settings-back-btn",inlineFixed:true})}
+                ${iosSearchInput("im-search",iosHistoryQuery,t("搜索本群消息或成员"))}
+                <div class="ios-scroll">${iosHistoryBody(snapshot,csGrp)}</div>
+              </div>`;
+            return renderIosChatSettingsPage({
+              state: snapshot,
+              mode: iosChatSettingsOpen.mode,
+              key: iosChatSettingsOpen.key,
+              pinned: desktopPinnedIds.has(
+                iosChatSettingsOpen.mode === "group"
+                  ? `group:${iosChatSettingsOpen.key}`
+                  : `acc:${iosChatSettingsOpen.key}`
+              ),
+              english: isEng,
+              canPinRound: csGrp ? Boolean(getLatestRoundCompletedReplies(snapshot, csGrp)) : false,
+              sharedFilesCount: csGrp ? collectGroupSharedFiles(csGrp, snapshot).length : 0,
+              knowledgeCount: csGrp
+                ? (csGrp.sharedContext?.trim() ? 1 : 0) +
+                  (csGrp.sharedSkills ?? []).filter((s) => s.enabled).length
+                : 0,
+              memberAvatarGridHtml: csGrp ? iosTeam(snapshot,csGrp,true) : "",
+              confirmAction: iosChatSettingsConfirmAction,
+            });
+          })()
         : "";
     const iosChatMediaHtml =
       onIosRoot && iosChatMediaPage
@@ -24008,6 +24883,8 @@ function render(): void {
       : "";
 
     if (showMobileGroupStage) {
+      pendingIosGroupCollabSheetHtml = "";
+      const mobileGroupStageHtml = renderGroupRightStage(snapshot);
       root.innerHTML = `
         <div class="mobile-shell wx-mobile">
           <div class="lg-blobs lg-blobs-mobile" aria-hidden="true">
@@ -24015,15 +24892,17 @@ function render(): void {
             <div class="lg-blob lg-blob-2"></div>
             <div class="lg-blob lg-blob-3"></div>
           </div>
-          ${renderGroupRightStage(snapshot)}
+          ${mobileGroupStageHtml}
           ${renderDesktopNoticeToast(snapshot)}
           ${renderDownloadToast()}
           ${renderModal(snapshot, provider)}
           ${iosOverlayBundleHtml}
+          ${pendingIosGroupCollabSheetHtml}
         </div>
       `;
       if (iosMoreSheetJustOpened) iosMoreSheetJustOpened = false;
     } else {
+
       const mobileBodyHtml =
         onIosRoot &&
         iosActiveRootTab !== "messages" &&
@@ -24040,6 +24919,7 @@ function render(): void {
             : mobileTab === "me"
               ? renderMobileMeTab(snapshot)
               : renderMobileContactsTab(snapshot);
+      const selectionSheet = onIosRoot ? renderIosSelectionSheet(snapshot) : "";
       const fallbackNavHtml = onIosRoot
         ? [
             ...iosTabPrimary.map((id) => {
@@ -24081,10 +24961,11 @@ function render(): void {
             <div class="lg-blob lg-blob-2"></div>
             <div class="lg-blob lg-blob-3"></div>
           </div>
-          <div class="mobile-im-body">${mobileBodyHtml}</div>
-          <nav class="mobile-bottom-nav" data-lg-lens-axis="x" aria-label="${tHtml("主导航")}">
+          <div class="mobile-im-body"${selectionSheet ? " inert" : ""}>${mobileBodyHtml}</div>
+          <nav class="mobile-bottom-nav${onIosRoot && (chatMultiSelectMode || iosChatSelection) ? " is-hidden-for-batch" : ""}" data-lg-lens-axis="x" aria-label="${tHtml("主导航")}">
             ${fallbackNavHtml}
           </nav>
+          ${selectionSheet}
           ${renderDesktopNoticeToast(snapshot)}
           ${renderDownloadToast()}
           ${onIosRoot && iosAboutOpen ? renderIosAboutPage(snapshot) : ""}
@@ -24179,9 +25060,7 @@ function render(): void {
   bindEvents(snapshot, provider);
   const iosBatchDockActive =
     isIosPlatform(snapshot.platform) &&
-    mobileTab === "messages" &&
-    chatMultiSelectMode &&
-    chatSelectedAccountKeys.size > 0;
+    (chatMultiSelectMode || iosChatSelection !== null);
   if (isIosPlatform(snapshot.platform)) {
     ensureIosTabLayoutLoaded(supportsAccountProxy(snapshot.platform));
     applyAppearance();
@@ -24211,7 +25090,7 @@ function render(): void {
       };
     }),
     moreTitle: isEngNow ? "More" : "更多",
-    visible: isMobile && !showMobileGroupStage && modal.kind === "none" && !hasIosOverlayOpen() && !iosBatchDockActive,
+    visible: isMobile && !showMobileGroupStage && modal.kind === "none" && !hasIosOverlayOpen() && !iosBatchDockActive && !iosMsgSearchFocused,
     english: isEngNow,
     dark: document.documentElement.dataset.theme === "dark",
     unread: unreadTotal,
@@ -24333,14 +25212,66 @@ function render(): void {
           render();
         },
       });
+    } else if (iosGroupCollabSheetOpen && modal.kind === "none") {
+      attachIosSheetDragDismiss({
+        sheetEl: document.querySelector<HTMLElement>("#ios-group-collab-sheet"),
+        backdropEl: document.querySelector<HTMLElement>("#ios-group-collab-backdrop"),
+        onDismissed: () => {
+          iosGroupCollabSheetOpen = false;
+          render();
+        },
+      });
+    } else if (modal.kind === "group") {
+      attachIosEdgeSwipeBack({
+        pageEl: document.querySelector<HTMLElement>("#ios-group-edit-page"),
+        backdropEl: document.querySelector<HTMLElement>("#ios-group-edit-page")?.previousElementSibling as HTMLElement | null,
+        canSwipe: () => modal.kind === "group" && !modal.saving && !iosGroupEditDirtyGuardOpen,
+        onBeforePop: () => {
+          if (modal.kind !== "group") return true;
+          const dirty =
+            Boolean(iosGroupEditInitialSig) &&
+            computeGroupEditSig(modal.nameDraft, modal.selectedMembers) !== iosGroupEditInitialSig;
+          if (dirty) {
+            iosGroupEditDirtyGuardOpen = true;
+            render();
+            return false;
+          }
+          return true;
+        },
+        onCommitPop: () => {
+          iosGroupEditDirtyGuardOpen = false;
+          void closeCurrentModal();
+        },
+      });
+    } else if (modal.kind === "account") {
+      attachIosEdgeSwipeBack({
+        pageEl: document.querySelector<HTMLElement>("#ios-account-page"),
+        backdropEl: document.querySelector<HTMLElement>("#ios-account-page")?.previousElementSibling as HTMLElement | null,
+        canSwipe: () =>
+          modal.kind === "account" &&
+          !modal.busy &&
+          !iosAccountLogoutConfirmOpen &&
+          !iosAccountRevokeConfirmDevice,
+        onCommitPop: () => {
+          iosAccountLogoutConfirmOpen = false;
+          iosAccountRevokeConfirmDevice = null;
+          void closeCurrentModal();
+        },
+      });
+    } else if (modal.kind === "welfare") {
+      attachIosEdgeSwipeBack({
+        pageEl: document.querySelector<HTMLElement>("#ios-welfare-page"),
+        backdropEl: document.querySelector<HTMLElement>("#ios-welfare-page")?.previousElementSibling as HTMLElement | null,
+        onCommitPop: () => {
+          void closeCurrentModal();
+        },
+      });
     } else if (iosChatSettingsOpen && (modal.kind === "none" || modal.kind === "cue-auth")) {
       attachIosEdgeSwipeBack({
         pageEl: document.querySelector<HTMLElement>("#ios-chat-settings-page"),
         backdropEl: document.querySelector<HTMLElement>("#ios-chat-settings-page")?.previousElementSibling as HTMLElement | null,
-        onCommitPop: () => {
-          iosChatSettingsOpen = null;
-          render();
-        },
+        canSwipe: () => !iosChatSettingsConfirmAction,
+        onCommitPop: iosBackFromSettings,
       });
     } else if (iosMultiSelectPage && (modal.kind === "none" || modal.kind === "cue-auth")) {
       attachIosEdgeSwipeBack({
@@ -25294,6 +26225,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   const openAccountSession = async (targetPid: ProviderId, uuid: string) => {
     if (modal.kind !== "none" || state.conflicts.length > 0) return;
+    if (isIosPlatform(state.platform)) restoreIosChat(unreadKeyForAccount(targetPid, uuid));
     clearUnreadForTarget(unreadKeyForAccount(targetPid, uuid));
     touchChatActivity(
       targetPid === "api" || targetPid === "cli"
@@ -25339,6 +26271,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   const openExternalDirectSession = async (ext: ExternalAgentRecord) => {
     const pid: ProviderId = ext.kind === "openai_api" ? "api" : "cli";
+    if (isIosPlatform(state.platform)) restoreIosChat(unreadKeyForAccount(pid, ext.id));
     clearUnreadForTarget(unreadKeyForAccount(pid, ext.id));
     directTopicsOpen = false;
     cueStageError = "";
@@ -25351,6 +26284,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   const MOBILE_TAB_ORDER: readonly MobileTab[] = ["messages", "contacts", "me"];
   const switchMobileTab = (next: MobileTab) => {
+    if (isIosPlatform(state.platform) && (chatMultiSelectMode || iosChatSelection)) return;
     if (mobileTab === next && (!isIosPlatform(state.platform) || iosActiveRootTab === next)) return;
     setMobileRootTab(next);
     mobileQuickMenuOpen = false;
@@ -26270,14 +27204,65 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const key = btn.dataset.iosCsKey || "";
       if (!key) return;
       iosChatTrayOpen = false;
+      iosHistoryQuery = null;
       iosChatSettingsOpen = { mode, key };
       render();
     });
   });
-  document.querySelector("#ios-chat-settings-back-btn")?.addEventListener("click", () => {
-    iosChatSettingsOpen = null;
-    render();
-  });
+  document.querySelector("#ios-chat-settings-back-btn")?.addEventListener("click", iosBackFromSettings);
+  if (isIosPlatform(state.platform)) {
+    const group=state.groupChats.find(g=>g.id===iosChatSettingsOpen?.key);
+    document.querySelector("#im-history")?.addEventListener("click",()=>{
+      iosHistoryQuery="";
+      render();
+      document.querySelector<HTMLInputElement>("#im-search")?.focus();
+    });
+    document.querySelector("#im-collab")?.addEventListener("click",()=>{
+      iosGroupCollabSheetOpen=true;
+      render();
+    });
+    const openRound=()=>{
+      iosChatSettingsOpen=null;
+      iosChatTrayOpen=false;
+      groupRoundExpanded=true;
+      if(state.activeGroupId) groupTaskSummaryExpanded[state.activeGroupId]=true;
+      render();
+    };
+    document.querySelector("#im-tasks")?.addEventListener("click",openRound);
+    document.querySelector("[data-ios-tray-action=tasks]")?.addEventListener("click",openRound);
+    const input = document.querySelector<HTMLInputElement>("#im-search");
+    if (input && group) {
+      const results = document.querySelector<HTMLElement>("#im-results")!;
+      const clear = document.querySelector<HTMLButtonElement>("#im-search-clear")!;
+      const update = ()=>{
+        iosHistoryQuery=input.value;
+        clear.hidden=!input.value;
+        document.querySelector<HTMLElement>(".im-history-media")!.hidden=Boolean(input.value.trim());
+        results.innerHTML=iosHistoryMatches(state,group,iosHistoryQuery);
+        results.parentElement!.scrollTop=0;
+      };
+      input.addEventListener("input",update);
+      clear.addEventListener("click",()=>{input.value="";update();input.focus();});
+      results.addEventListener("click",ev=>{
+        const hit=(ev.target as Element).closest<HTMLElement>("[data-im-result]");
+        if (!hit?.dataset.imResult) return;
+        pendingScrollMessageId=hit.dataset.imResult;
+        iosHistoryQuery=null;
+        iosChatSettingsOpen=null;
+        groupRoundExpanded=false;
+        render();
+      });
+      document.querySelector("#im-older")?.addEventListener("click",async ev=>{
+        const btn=document.querySelector<HTMLButtonElement>(".im-thread [data-history-owner]");
+        if(!btn) return;
+        const trigger=ev.currentTarget as HTMLButtonElement;
+        trigger.disabled=true;
+        await loadHistory(btn);
+        trigger.disabled=false;
+      });
+    }
+  }
+
   document.querySelector("#ios-cs-open-profile-btn")?.addEventListener("click", (ev) => {
     const el = ev.currentTarget as HTMLElement;
     const pid = el.dataset.csPid;
@@ -26310,7 +27295,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const gid = (ev.currentTarget as HTMLElement).dataset.csGroupId;
     const grp = state.groupChats.find((g) => g.id === gid);
     if (!grp) return;
-    iosChatSettingsOpen = null;
     void openEditGroupModal(grp);
   });
   document.querySelector("#ios-cs-pin-toggle")?.addEventListener("click", () => {
@@ -26322,16 +27306,181 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     toggleDesktopPin(pinId);
     render();
   });
-  document.querySelector("#ios-cs-clear-btn")?.addEventListener("click", async () => {
+  document.querySelector("#ios-cs-new-topic-btn")?.addEventListener("click", () => {
+    if (!iosChatSettingsOpen || iosChatSettingsOpen.mode !== "group") return;
+    iosChatSettingsConfirmAction = "new-topic";
+    render();
+  });
+  document.querySelector("#ios-cs-nt-keep-btn")?.addEventListener("click", async () => {
+    iosChatSettingsConfirmAction = null;
+    iosChatSettingsOpen = null;
+    render();
+    await startNewTopic(true);
+  });
+  document.querySelector("#ios-cs-nt-clean-btn")?.addEventListener("click", async () => {
+    iosChatSettingsConfirmAction = null;
+    iosChatSettingsOpen = null;
+    render();
+    await startNewTopic(false);
+  });
+  document.querySelector("#ios-cs-pin-round-btn")?.addEventListener("click", async () => {
+    if (!iosChatSettingsOpen || iosChatSettingsOpen.mode !== "group") return;
+    const grp = state.groupChats.find((g) => g.id === iosChatSettingsOpen!.key);
+    if (!grp) return;
+    const round = getLatestRoundCompletedReplies(state, grp);
+    if (!round) return;
+    const head = round.userText
+      ? t("已有结论（议题：{0}）", round.userText.replace(/\s+/g, " ").slice(0, 80))
+      : t("已有结论");
+    const lines = round.replies.map(
+      (r, i) => t("- 观点{0}: {1}", i + 1, r.text.replace(/\s+/g, " ").slice(0, 280))
+    );
+    const snippet = `${head}\n${lines.join("\n")}`.slice(0, 1800);
+    iosChatSettingsOpen = null;
+    render();
+    await callCommand("append_group_shared_context", { groupId: grp.id, snippet });
+  });
+  document.querySelector("#ios-cs-files-btn")?.addEventListener("click", async () => {
+    if (!iosChatSettingsOpen || iosChatSettingsOpen.mode !== "group") return;
+    const gid = iosChatSettingsOpen.key;
+    await setModal({ kind: "group-files", groupId: gid, filter: "all" });
+  });
+  document.querySelector("#ios-cs-knowledge-btn")?.addEventListener("click", async () => {
+    if (!iosChatSettingsOpen || iosChatSettingsOpen.mode !== "group") return;
+    const grp = state.groupChats.find((g) => g.id === iosChatSettingsOpen!.key);
+    if (!grp) return;
+    await openGroupKnowledgeModal(grp);
+  });
+  document.querySelector("#ios-cs-export-md-btn")?.addEventListener("click", () => {
+    if (!iosChatSettingsOpen || iosChatSettingsOpen.mode !== "group") return;
+    const grp = state.groupChats.find((g) => g.id === iosChatSettingsOpen!.key);
+    if (!grp || grp.messages.length === 0) return;
+    iosChatSettingsOpen = null;
+    render();
+    void exportConversationMarkdown(
+      `${grp.name}.md`,
+      t("群聊：{0}", grp.name),
+      grp.messages,
+      `group:${grp.id}`
+    );
+  });
+  document.querySelector("#ios-cs-clear-btn")?.addEventListener("click", () => {
+    if (!iosChatSettingsOpen) return;
+    iosChatSettingsConfirmAction = "clear";
+    render();
+  });
+  document.querySelector("#ios-cs-clear-confirm-btn")?.addEventListener("click", async () => {
     if (!iosChatSettingsOpen) return;
     const { mode, key } = iosChatSettingsOpen;
+    iosChatSettingsConfirmAction = null;
+    iosChatSettingsOpen = null;
     if (mode === "group") {
       await callCommand("clear_group_messages", { groupId: key });
     } else {
       const [pid, uuid] = key.split(":");
       await callCommand("clear_direct_chat", { providerId: pid, uuid });
     }
+    render();
+  });
+  document.querySelector("#ios-cs-delete-group-btn")?.addEventListener("click", () => {
+    if (!iosChatSettingsOpen || iosChatSettingsOpen.mode !== "group") return;
+    iosChatSettingsConfirmAction = "delete";
+    render();
+  });
+  document.querySelector("#ios-cs-delete-confirm-btn")?.addEventListener("click", async () => {
+    if (!iosChatSettingsOpen || iosChatSettingsOpen.mode !== "group") return;
+    const gid = iosChatSettingsOpen.key;
+    iosChatSettingsConfirmAction = null;
     iosChatSettingsOpen = null;
+    await callCommand("delete_group_chat", { groupId: gid });
+    render();
+  });
+  document.querySelector("#ios-cs-as-cancel-btn")?.addEventListener("click", () => {
+    iosChatSettingsConfirmAction = null;
+    render();
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-ios-contact-group-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.iosContactGroupMode === "custom" ? "custom" : "platform";
+      if (iosContactsGroupMode !== next) {
+        iosContactsGroupMode = next;
+        rerenderPreservingScroll();
+      }
+    });
+  });
+
+  document.querySelector("#ios-group-collab-trigger-btn")?.addEventListener("click", () => {
+    iosGroupCollabSheetOpen = !iosGroupCollabSheetOpen;
+    render();
+  });
+  document.querySelector("#ios-group-at-trigger-btn")?.addEventListener("click", () => {
+    const input = document.querySelector<HTMLTextAreaElement>("#group-chat-input");
+    if (input) {
+      const val = input.value;
+      const needsSpace = val.length > 0 && !/\s$/.test(val);
+      input.value = `${val}${needsSpace ? " " : ""}@`;
+      input.focus();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    iosGroupCollabSheetOpen = true;
+    render();
+  });
+  document.querySelector("#ios-group-collab-done-btn")?.addEventListener("click", () => {
+    iosGroupCollabSheetOpen = false;
+    render();
+  });
+  document.querySelector("#ios-group-collab-backdrop")?.addEventListener("click", (ev) => {
+    if (ev.target === ev.currentTarget) {
+      iosGroupCollabSheetOpen = false;
+      render();
+    }
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-ios-ge-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      iosGroupEditProviderFilter = btn.dataset.iosGeFilter || "all";
+      rerenderPreservingScroll();
+    });
+  });
+  document.querySelector("#ios-group-edit-cancel-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "group" || modal.saving) return;
+    const dirty =
+      Boolean(iosGroupEditInitialSig) &&
+      computeGroupEditSig(modal.nameDraft, modal.selectedMembers) !== iosGroupEditInitialSig;
+    if (dirty) {
+      iosGroupEditDirtyGuardOpen = true;
+      render();
+      return;
+    }
+    void closeCurrentModal();
+  });
+  document.querySelector("#ios-ge-discard-btn")?.addEventListener("click", () => {
+    iosGroupEditDirtyGuardOpen = false;
+    void closeCurrentModal();
+  });
+  document.querySelector("#ios-ge-keep-btn")?.addEventListener("click", () => {
+    iosGroupEditDirtyGuardOpen = false;
+    render();
+  });
+
+  document.querySelector("#ios-account-logout-trigger-btn")?.addEventListener("click", () => {
+    iosAccountLogoutConfirmOpen = true;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-acc-revoke-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const deviceId = btn.dataset.iosAccRevokeId || "";
+      const deviceName = btn.dataset.iosAccRevokeName || deviceId;
+      if (!deviceId) return;
+      iosAccountRevokeConfirmDevice = { deviceId, deviceName };
+      render();
+    });
+  });
+  document.querySelector("#ios-acc-as-cancel-btn")?.addEventListener("click", () => {
+    iosAccountLogoutConfirmOpen = false;
+    iosAccountRevokeConfirmDevice = null;
     render();
   });
   document.querySelectorAll<HTMLElement>("[data-ios-open-chat-media]").forEach((btn) => {
@@ -27034,6 +28183,86 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  if (isIosPlatform(state.platform)) {
+    const on = (id:string,fn:()=>void)=>document.getElementById(id)?.addEventListener("click",fn);
+    const endPick = (notice?: string) => {
+      iosRemoveChats = false;
+      iosChatSelection = null;
+      if (notice) showInlineNotice(notice);
+      else render();
+    };
+    on("im-pick",()=>{
+      if (iosChatSelection) endPick();
+      else { iosChatSelection = new Set(); render(); }
+    });
+    const rows = document.querySelectorAll<HTMLElement>("[data-im-chat]");
+    rows.forEach(row=>row.addEventListener("click",()=>{
+      const key=row.dataset.imChat!;
+      if (!iosChatSelection) return;
+      if (!iosChatSelection.delete(key)) iosChatSelection.add(key);
+      rerenderPreservingScroll();
+    }));
+    on("im-all",()=>{
+      if (!iosChatSelection) return;
+      iosChatSelection = new Set(iosChatSelection.size===rows.length ? [] : Array.from(rows,r=>r.dataset.imChat!));
+      rerenderPreservingScroll();
+    });
+    on("im-read",()=>{
+      iosChatSelection?.forEach(clearUnreadForTarget);
+      endPick(t("已标为已读"));
+    });
+    on("im-remove",()=>{ iosRemoveChats=true; render(); });
+    on("im-unlist",()=>{
+      const selected=iosChatSelection;
+      if(!selected || !iosRemoveChats) return;
+      for(const group of state.groupChats){
+        const key=unreadKeyForGroup(group.id);
+        if(selected.has(key)) iosRemoved.set(key,latestMessageTimestamp(group.messages));
+      }
+      for(const key of selected) if(key.startsWith("acc:")) iosRemoved.set(key,0);
+      for(const chat of state.cueDirectChats??[]){
+        const key=unreadKeyForAccount(chat.providerId??"cue",chat.accountUuid);
+        if(selected.has(key)) iosRemoved.set(key,latestMessageTimestamp(chat.messages));
+      }
+      saveIosRemoved();
+      endPick(t("已从消息列表移除"));
+    });
+    on("im-cancel",()=>{iosRemoveChats=false;iosMoveGroup=null;render();});
+    document.querySelectorAll<HTMLElement>("[data-im-group]").forEach(btn=>btn.addEventListener("click",()=>{
+      iosMoveGroup=btn.dataset.imGroup || "";
+      render();
+    }));
+    const input=document.querySelector<HTMLInputElement>("#im-group-name");
+    input?.addEventListener("input",()=>{
+      iosMoveGroup=input.value;
+      const apply=document.querySelector<HTMLButtonElement>("#im-move");
+      if (apply) apply.disabled=!iosMoveGroup.trim();
+      document.querySelectorAll<HTMLElement>("[data-im-group]").forEach(b => b.setAttribute("aria-pressed", "false"));
+    });
+    input?.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter" || ev.isComposing) return;
+      ev.preventDefault();
+      document.getElementById("im-move")?.click();
+    });
+    on("im-move",async()=>{
+      const groupName=normalizeAccountGroupName(iosMoveGroup);
+      const accountKeys=state.accounts.filter(a=>chatSelectedAccountKeys.has(proxyHealthKey(a.providerId,a.uuid))).map(({providerId,uuid})=>({providerId,uuid}));
+      if (!groupName || !accountKeys.length || chatMultiSelectDeleting) return;
+      chatMultiSelectDeleting=true;
+      iosMoveGroup=null;
+      render();
+      try {
+        snapshot=await invoke<ManagerSnapshot>("batch_set_account_group",{accountKeys,groupName});
+        iosContactsCollapsedSections.delete("custom:"+groupName);
+        exitChatMultiSelectMode();
+        showInlineNotice(t("已将 {0} 个账号移至「{1}」", accountKeys.length, groupName));
+      } catch(err) {
+        chatMultiSelectDeleting = false;
+        showInlineNotice(String(err));
+      }
+    });
+  }
+
   document.querySelector("#mobile-chat-multiselect-btn")?.addEventListener("click", () => {
     if (chatMultiSelectDeleting) return;
     if (chatMultiSelectMode) {
@@ -27048,7 +28277,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector<HTMLButtonElement>("#chat-batch-select-all")?.addEventListener("click", (ev) => {
     if (chatMultiSelectDeleting) return;
     const raw = (ev.currentTarget as HTMLButtonElement).dataset.visibleKeys ?? "";
-    const keys = raw.split(",").map((s) => s.trim()).filter(Boolean);
+    const keys = isIosPlatform(state.platform) ? iosContactKeys : raw.split(",").map((s) => s.trim()).filter(Boolean);
     if (keys.length === 0) return;
     const allSelected = keys.every((k) => chatSelectedAccountKeys.has(k));
     if (allSelected) {
@@ -27058,6 +28287,42 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
     chatMultiSelectConfirmDelete = false;
     rerenderPreservingScroll();
+  });
+
+  document.querySelector("#ios-batch-status-btn")?.addEventListener("click", () => {
+    if (chatMultiSelectDeleting) return;
+    iosBatchStatusSheetOpen = true;
+    render();
+  });
+  document.querySelector("#ios-batch-status-cancel-btn")?.addEventListener("click", () => {
+    iosBatchStatusSheetOpen = false;
+    render();
+  });
+  document.querySelector("#ios-batch-status-backdrop")?.addEventListener("click", (ev) => {
+    if (ev.target === ev.currentTarget) {
+      iosMoveGroup=null; iosRemoveChats=false; chatMultiSelectConfirmDelete=false;
+      iosBatchStatusSheetOpen = false;
+      render();
+    }
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-batch-status]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (chatMultiSelectDeleting || !snapshot) return;
+      const status = btn.dataset.iosBatchStatus || "";
+      iosBatchStatusSheetOpen = false;
+      if (!status) {
+        render();
+        return;
+      }
+      const matched = iosMatchingAccounts(state, status);
+      chatSelectedAccountKeys.clear();
+      for (const k of matched) chatSelectedAccountKeys.add(k);
+      if (matched.length === 0) {
+        snapshot = { ...snapshot, notice: t("当前列表无符合该状态的账号") };
+      }
+      chatMultiSelectConfirmDelete = false;
+      rerenderPreservingScroll();
+    });
   });
 
   document.querySelector<HTMLSelectElement>("#chat-batch-select-status")?.addEventListener("change", (ev) => {
@@ -27098,6 +28363,11 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   document.querySelector("#chat-batch-group-btn")?.addEventListener("click", () => {
+    if (isIosPlatform(state.platform) && chatSelectedAccountKeys.size && !chatMultiSelectDeleting) {
+      iosMoveGroup = "";
+      render();
+      return;
+    }
     if (chatMultiSelectDeleting || chatSelectedAccountKeys.size === 0) return;
     const keys = Array.from(chatSelectedAccountKeys);
     exitChatMultiSelectMode();
@@ -28328,6 +29598,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const wasChatsTab = desktopTab === "chats";
       const prevActiveGroupId = state.activeGroupId;
       const hadActiveAccount = Boolean(state.activeAccount);
+      if (isIosPlatform(state.platform)) {restoreIosChat(unreadKeyForGroup(gid));groupRoundExpanded = false;}
       clearUnreadForTarget(unreadKeyForGroup(gid));
       touchChatActivity(`group:${gid}`);
       viewMode = "groups";
@@ -30773,6 +32044,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         const cur = modal;
         const devId = btn.dataset.accountRevokeDevice || "";
         if (cur.kind !== "account" || !devId || cur.revokingDeviceId) return;
+        iosAccountRevokeConfirmDevice = null;
         cur.revokingDeviceId = devId;
         cur.error = undefined;
         cur.hint = undefined;
@@ -30800,6 +32072,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     document.querySelector("#account-logout-btn")?.addEventListener("click", async () => {
       const cur = modal;
       if (cur.kind !== "account" || cur.busy) return;
+      iosAccountLogoutConfirmOpen = false;
       accountAuthOpSeq += 1;
       cur.busy = true;
       cur.devicesBusy = false;
@@ -38918,6 +40191,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       pendingScrollMessageId = msgId;
       desktopSearchQuery = "";
       mobileMessagesQuery = "";
+      if (state.platform === "ios") restoreIosChat(unreadKeyForGroup(gid));
       clearUnreadForTarget(unreadKeyForGroup(gid));
       if (isMobilePlatform(state.platform)) {
         viewMode = "groups";
@@ -38936,6 +40210,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       pendingScrollMessageId = msgId;
       desktopSearchQuery = "";
       mobileMessagesQuery = "";
+      if (state.platform === "ios") restoreIosChat(unreadKeyForAccount(pid, uuid));
       clearUnreadForTarget(unreadKeyForAccount(pid, uuid));
       directTopicsOpen = false;
       if (topicId) {
@@ -39701,6 +40976,7 @@ async function bootstrap(): Promise<void> {
       await setModal({ kind: "none" });
     }
     if (target.kind === "group" && target.groupId) {
+      if (snapshot?.platform === "ios") restoreIosChat(unreadKeyForGroup(target.groupId));
       clearUnreadForTarget(unreadKeyForGroup(target.groupId));
       viewMode = "groups";
       if (snapshot && isMobilePlatform(snapshot.platform)) {
@@ -39715,6 +40991,7 @@ async function bootstrap(): Promise<void> {
     }
     if ((target.kind === "direct" || target.kind === "alert") && target.providerId && target.accountUuid) {
       const pid = target.providerId as ProviderId;
+      if (snapshot?.platform === "ios") restoreIosChat(unreadKeyForAccount(pid, target.accountUuid));
       clearUnreadForTarget(unreadKeyForAccount(pid, target.accountUuid));
       viewMode = "provider";
       directTopicsOpen = false;
@@ -39884,11 +41161,24 @@ async function bootstrap(): Promise<void> {
 
   document.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement | null;
+    if (target?.closest(".im-thread") && !window.getSelection()?.toString() && !target.closest("button:not(.im-time), a, input, textarea, select")) {
+      const bubble = target.closest<HTMLElement>(".group-bubble");
+      const open = document.querySelector<HTMLElement>(".im-thread .im-actions-open");
+      open?.classList.remove("im-actions-open");
+      open?.querySelector(".im-time")?.setAttribute("aria-expanded", "false");
+      if (bubble && bubble !== open && bubble.querySelector(".group-save-ctx-wrap")) {
+        bubble.classList.add("im-actions-open");
+        bubble.querySelector(".im-time")?.setAttribute("aria-expanded", "true");
+      }
+    }
     if (target?.closest(".group-round-toggle")) {
       groupRoundExpanded = !groupRoundExpanded;
       const liveSlot = document.querySelector<HTMLElement>("#group-live-status-slot");
       const grp = snapshot?.groupChats.find((g) => g.id === snapshot?.activeGroupId);
-      if (liveSlot && snapshot && grp) liveSlot.innerHTML = renderGroupLiveStatusSlotHtml(snapshot, grp);
+      if (liveSlot && snapshot && grp) {
+        liveSlot.innerHTML = renderGroupLiveStatusSlotHtml(snapshot, grp);
+        bindGroupLiveStatusEvents();
+      }
       return;
     }
     const choiceBtn = target?.closest<HTMLButtonElement>(".muse-choice-btn");
@@ -40207,6 +41497,12 @@ async function bootstrap(): Promise<void> {
           activeEl.tagName === "TEXTAREA" ||
           activeEl.isContentEditable;
         if (!isEditable) return;
+        // These inputs already follow the visual viewport. scrollIntoView would
+        // move the sheet or the header into the status bar.
+        if (activeEl.closest(".im-actions, .im-search, .msg-bottom-dock")) {
+          if (window.scrollY !== 0) window.scrollTo(0, 0);
+          return;
+        }
         const composer = activeEl.closest(".group-composer");
         if (composer) {
           const scope =
@@ -40236,6 +41532,21 @@ async function bootstrap(): Promise<void> {
       document.documentElement.style.removeProperty("--ios-vv-height");
       document.documentElement.style.removeProperty("--ios-vv-top");
     };
+    const syncNativeTabVisibilityForSearch = (searchActive: boolean) => {
+      if (snapshot?.platform !== "ios") return;
+      document.documentElement.classList.toggle("ios-msg-search-active", searchActive);
+      const hideForBatch = chatMultiSelectMode || iosChatSelection !== null;
+      const shouldShow =
+        isMobilePlatform(snapshot.platform) &&
+        !(viewMode === "groups" && !mobileGroupListOpen && Boolean(snapshot.activeGroupId)) &&
+        modal.kind === "none" &&
+        !hasIosOverlayOpen() &&
+        !hideForBatch &&
+        !searchActive;
+      if (lastNativeTabState) {
+        syncNativeMobileTabs({ ...lastNativeTabState, visible: shouldShow });
+      }
+    };
     (window as unknown as { __maamSetNativeKbOpen?: (open: boolean) => void }).__maamSetNativeKbOpen =
       (open: boolean) => {
         const nextOpen = Boolean(open);
@@ -40260,9 +41571,14 @@ async function bootstrap(): Promise<void> {
             activeEl.isContentEditable)
       );
       const wasKbOpen = document.documentElement.classList.contains("ios-kb-open");
-      const keyboardVisible = hasEditableFocus && vv.height < window.innerHeight - 120;
+      const vvShrunk = vv.height < window.innerHeight - 36;
+      const vvShifted = vv.offsetTop > 8;
+      const keyboardVisible = hasEditableFocus && (vvShrunk || vvShifted);
       if (keyboardVisible) {
         const zoom = parseFloat(document.documentElement.style.zoom || "1") || 1;
+        if (activeEl?.closest(".im-actions, .im-search, .msg-bottom-dock") && window.scrollY !== 0) {
+          window.scrollTo(0, 0);
+        }
         document.documentElement.classList.add("ios-kb-open");
         document.documentElement.style.setProperty(
           "--ios-vv-height",
@@ -40293,10 +41609,26 @@ async function bootstrap(): Promise<void> {
       window.setTimeout(handleRotateOrResize, 120);
       window.setTimeout(handleRotateOrResize, 350);
     });
-    document.addEventListener("focusin", () => {
+    document.addEventListener("focusin", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.id === "mobile-messages-search") {
+        iosMsgSearchFocused = true;
+        if (window.scrollY !== 0) window.scrollTo(0, 0);
+        syncNativeTabVisibilityForSearch(true);
+      }
       window.setTimeout(syncIosViewport, 80);
     });
-    document.addEventListener("focusout", () => {
+    document.addEventListener("focusout", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.id === "mobile-messages-search") {
+        window.setTimeout(() => {
+          const cur = document.activeElement as HTMLElement | null;
+          if (cur?.id === "mobile-messages-search") return;
+          iosMsgSearchFocused = false;
+          syncNativeTabVisibilityForSearch(false);
+          handleRotateOrResize();
+        }, 120);
+      }
       window.setTimeout(handleRotateOrResize, 60);
     });
   }

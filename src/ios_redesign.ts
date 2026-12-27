@@ -1014,6 +1014,9 @@ export function attachIosEdgeSwipeBack(opts: {
   let decided = false;
   let activeSpring: SpringHandle | null = null;
   let suppressClickUntil = 0;
+  let isReleasingCapture = false;
+  let popCommitted = false;
+  let windowBound = false;
 
   const applyProgress = (x: number) => {
     const w = Math.max(1, pageEl.clientWidth || window.innerWidth);
@@ -1032,10 +1035,71 @@ export function attachIosEdgeSwipeBack(opts: {
   };
 
   const resetStyles = () => {
+    currentX = 0;
+    baseOffset = 0;
+    pageEl.classList.remove("is-swiping");
+    if (underPageEl) underPageEl.classList.remove("is-swiping-under");
     pageEl.style.transform = "";
     pageEl.style.boxShadow = "";
     if (underPageEl) underPageEl.style.transform = "";
     if (backdropEl) backdropEl.style.opacity = "";
+  };
+
+  const safeReleaseCapture = (pid: number) => {
+    try {
+      if (pageEl.hasPointerCapture(pid)) {
+        isReleasingCapture = true;
+        pageEl.releasePointerCapture(pid);
+      }
+    } catch {
+      // ignore if capture already lost
+    } finally {
+      isReleasingCapture = false;
+    }
+  };
+
+  const detachWindowListeners = () => {
+    if (!windowBound) return;
+    windowBound = false;
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+  };
+
+  const attachWindowListeners = () => {
+    if (windowBound) return;
+    windowBound = true;
+    window.addEventListener("pointermove", onPointerMove, { passive: false });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  };
+
+  const abortGesture = (animateBack = false) => {
+    const pid = pointerId;
+    pointerId = null;
+    detachWindowListeners();
+    if (pid !== null) safeReleaseCapture(pid);
+    const wasActive = active;
+    active = false;
+    decided = false;
+    activeSpring?.cancel();
+    activeSpring = null;
+    if (animateBack && wasActive && currentX > 0.5 && !isIosReduceMotion()) {
+      activeSpring = animateSpring({
+        from: currentX,
+        to: 0,
+        velocity: 0,
+        dampingRatio: 1.0,
+        response: 0.24,
+        onUpdate: (v) => applyProgress(v),
+        onComplete: () => {
+          activeSpring = null;
+          resetStyles();
+        },
+      });
+    } else {
+      resetStyles();
+    }
   };
 
   const onClickCapture = (e: MouseEvent) => {
@@ -1046,11 +1110,11 @@ export function attachIosEdgeSwipeBack(opts: {
   };
 
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || !canSwipe() || pointerId !== null) return;
+    if (e.button !== 0 || !canSwipe() || pointerId !== null || popCommitted) return;
     if ((e.target as HTMLElement | null)?.closest('input, textarea, select, [data-no-edge-swipe]')) return;
     const rect = pageEl.getBoundingClientRect();
     const localX = e.clientX - rect.left;
-    // True iOS left-edge interactive pop zone (~44px) — never hijacks blank-area taps
+    // True iOS left-edge interactive pop zone (~36-48px) — never hijacks blank-area taps
     const edgeZone = Math.min(48, Math.max(36, Math.round(rect.width * 0.12)));
 
     // Clear enter animation fill-mode so inline transform is never locked
@@ -1074,6 +1138,7 @@ export function attachIosEdgeSwipeBack(opts: {
     startY = e.clientY;
     tracker.reset();
     tracker.add(e.clientX, e.clientY);
+    attachWindowListeners();
   };
 
   const onPointerMove = (e: PointerEvent) => {
@@ -1087,9 +1152,12 @@ export function attachIosEdgeSwipeBack(opts: {
         active = true;
         pageEl.classList.add("is-swiping");
         if (underPageEl) underPageEl.classList.add("is-swiping-under");
-        try { pageEl.setPointerCapture(e.pointerId); } catch {}
+        try {
+          pageEl.setPointerCapture(e.pointerId);
+        } catch {}
       } else {
         pointerId = null;
+        detachWindowListeners();
         return;
       }
     }
@@ -1101,13 +1169,17 @@ export function attachIosEdgeSwipeBack(opts: {
 
   const finish = (e: PointerEvent) => {
     if (pointerId === null || e.pointerId !== pointerId) return;
+    const pid = pointerId;
     pointerId = null;
-    if (!active) return;
+    detachWindowListeners();
+    safeReleaseCapture(pid);
+    if (!active) {
+      decided = false;
+      return;
+    }
     active = false;
+    decided = false;
     suppressClickUntil = performance.now() + 260;
-    try {
-      if (pageEl.hasPointerCapture(e.pointerId)) pageEl.releasePointerCapture(e.pointerId);
-    } catch {}
     const w = Math.max(1, pageEl.clientWidth || window.innerWidth);
     const { vx } = tracker.getVelocity();
     const projected = currentX + projectMomentum(vx, 0.991);
@@ -1118,7 +1190,8 @@ export function attachIosEdgeSwipeBack(opts: {
       vx >= -120 &&
       ((currentX >= w * 0.38 && projected > w * 0.35) ||
         (currentX >= 48 && vx > 420 && projected > w * 0.48));
-    if (shouldPop && onBeforePop()) {
+    if (shouldPop && !popCommitted && onBeforePop()) {
+      popCommitted = true;
       activeSpring = animateSpring({
         from: currentX,
         to: w,
@@ -1128,8 +1201,6 @@ export function attachIosEdgeSwipeBack(opts: {
         onUpdate: (v) => applyProgress(v),
         onComplete: () => {
           activeSpring = null;
-          pageEl.classList.remove("is-swiping");
-          if (underPageEl) underPageEl.classList.remove("is-swiping-under");
           resetStyles();
           onCommitPop();
         },
@@ -1144,27 +1215,44 @@ export function attachIosEdgeSwipeBack(opts: {
         onUpdate: (v) => applyProgress(v),
         onComplete: () => {
           activeSpring = null;
-          pageEl.classList.remove("is-swiping");
-          if (underPageEl) underPageEl.classList.remove("is-swiping-under");
           resetStyles();
         },
       });
     }
   };
 
+  const onLostPointerCapture = (e: PointerEvent) => {
+    if (isReleasingCapture) return;
+    if (pointerId !== null && e.pointerId === pointerId) {
+      abortGesture(true);
+    }
+  };
+
+  const onSystemInterrupt = () => {
+    if (pointerId !== null || active || activeSpring || currentX > 0.5) {
+      abortGesture(false);
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (document.hidden) onSystemInterrupt();
+  };
+
   pageEl.addEventListener("click", onClickCapture, true);
   pageEl.addEventListener("pointerdown", onPointerDown);
-  pageEl.addEventListener("pointermove", onPointerMove);
-  pageEl.addEventListener("pointerup", finish);
-  pageEl.addEventListener("pointercancel", finish);
+  pageEl.addEventListener("lostpointercapture", onLostPointerCapture);
+  window.addEventListener("blur", onSystemInterrupt);
+  window.addEventListener("pagehide", onSystemInterrupt);
+  document.addEventListener("visibilitychange", onVisibilityChange);
 
   activeEdgeSwipeCleanup = () => {
-    activeSpring?.cancel();
+    abortGesture(false);
     pageEl.removeEventListener("click", onClickCapture, true);
     pageEl.removeEventListener("pointerdown", onPointerDown);
-    pageEl.removeEventListener("pointermove", onPointerMove);
-    pageEl.removeEventListener("pointerup", finish);
-    pageEl.removeEventListener("pointercancel", finish);
+    pageEl.removeEventListener("lostpointercapture", onLostPointerCapture);
+    window.removeEventListener("blur", onSystemInterrupt);
+    window.removeEventListener("pagehide", onSystemInterrupt);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
   };
 }
 
@@ -1199,6 +1287,9 @@ export function attachIosSheetDragDismiss(opts: {
   let decided = false;
   let startedInHeader = false;
   let activeSpring: SpringHandle | null = null;
+  let isReleasingCapture = false;
+  let dismissCommitted = false;
+  let windowBound = false;
 
   const applyY = (y: number) => {
     const h = Math.max(1, sheetEl.clientHeight || 680);
@@ -1211,6 +1302,42 @@ export function attachIosSheetDragDismiss(opts: {
     }
   };
 
+  const resetStyles = () => {
+    currentY = 0;
+    baseY = 0;
+    sheetEl.style.transform = "";
+    if (backdropEl) backdropEl.style.opacity = "";
+  };
+
+  const safeReleaseCapture = (pid: number) => {
+    try {
+      if (sheetEl.hasPointerCapture(pid)) {
+        isReleasingCapture = true;
+        sheetEl.releasePointerCapture(pid);
+      }
+    } catch {
+      // ignore
+    } finally {
+      isReleasingCapture = false;
+    }
+  };
+
+  const detachWindowListeners = () => {
+    if (!windowBound) return;
+    windowBound = false;
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+  };
+
+  const attachWindowListeners = () => {
+    if (windowBound) return;
+    windowBound = true;
+    window.addEventListener("pointermove", onPointerMove, { passive: false });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  };
+
   const springHome = (velocity = 0) => {
     activeSpring = animateSpring({
       from: currentY,
@@ -1221,14 +1348,30 @@ export function attachIosSheetDragDismiss(opts: {
       onUpdate: (v) => applyY(v),
       onComplete: () => {
         activeSpring = null;
-        sheetEl.style.transform = "";
-        if (backdropEl) backdropEl.style.opacity = "";
+        resetStyles();
       },
     });
   };
 
+  const abortDrag = (animateHome = false) => {
+    const pid = pointerId;
+    pointerId = null;
+    detachWindowListeners();
+    if (pid !== null) safeReleaseCapture(pid);
+    const wasDragging = dragging;
+    dragging = false;
+    decided = false;
+    activeSpring?.cancel();
+    activeSpring = null;
+    if (animateHome && wasDragging && Math.abs(currentY) > 0.5 && !isIosReduceMotion()) {
+      springHome(0);
+    } else {
+      resetStyles();
+    }
+  };
+
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || pointerId !== null) return;
+    if (e.button !== 0 || pointerId !== null || dismissCommitted) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('input[type="range"], select, [data-no-sheet-drag], .orca-drag-handle')) return;
     const scrollEl = sheetEl.matches(scrollSelector)
@@ -1256,6 +1399,7 @@ export function attachIosSheetDragDismiss(opts: {
     startY = e.clientY;
     tracker.reset();
     tracker.add(e.clientX, e.clientY);
+    attachWindowListeners();
   };
 
   const onPointerMove = (e: PointerEvent) => {
@@ -1270,6 +1414,7 @@ export function attachIosSheetDragDismiss(opts: {
           dragging = true;
         } else {
           pointerId = null;
+          detachWindowListeners();
           return;
         }
       } else {
@@ -1281,11 +1426,14 @@ export function attachIosSheetDragDismiss(opts: {
           dragging = true;
         } else {
           pointerId = null;
+          detachWindowListeners();
           return;
         }
       }
       if (dragging) {
-        try { sheetEl.setPointerCapture(e.pointerId); } catch {}
+        try {
+          sheetEl.setPointerCapture(e.pointerId);
+        } catch {}
       }
     }
     if (!dragging) return;
@@ -1296,12 +1444,16 @@ export function attachIosSheetDragDismiss(opts: {
 
   const finish = (e: PointerEvent) => {
     if (pointerId === null || e.pointerId !== pointerId) return;
+    const pid = pointerId;
     pointerId = null;
-    if (!dragging) return;
+    detachWindowListeners();
+    safeReleaseCapture(pid);
+    if (!dragging) {
+      decided = false;
+      return;
+    }
     dragging = false;
-    try {
-      if (sheetEl.hasPointerCapture(e.pointerId)) sheetEl.releasePointerCapture(e.pointerId);
-    } catch {}
+    decided = false;
     const h = Math.max(1, sheetEl.clientHeight || 680);
     const { vy } = tracker.getVelocity();
     const projected = currentY + projectMomentum(vy, 0.992);
@@ -1311,11 +1463,12 @@ export function attachIosSheetDragDismiss(opts: {
       !isCancel &&
       currentY >= 44 &&
       (projected > h * 0.3 || (vy > 620 && projected > h * 0.25));
-    if (wantsDismiss) {
+    if (wantsDismiss && !dismissCommitted) {
       if (!onBeforeDismiss()) {
         springHome(-vy * 0.2);
         return;
       }
+      dismissCommitted = true;
       activeSpring = animateSpring({
         from: currentY,
         to: h + 40,
@@ -1325,6 +1478,7 @@ export function attachIosSheetDragDismiss(opts: {
         onUpdate: (v) => applyY(v),
         onComplete: () => {
           activeSpring = null;
+          resetStyles();
           onDismissed();
         },
       });
@@ -1333,17 +1487,36 @@ export function attachIosSheetDragDismiss(opts: {
     }
   };
 
+  const onLostPointerCapture = (e: PointerEvent) => {
+    if (isReleasingCapture) return;
+    if (pointerId !== null && e.pointerId === pointerId) {
+      abortDrag(true);
+    }
+  };
+
+  const onSystemInterrupt = () => {
+    if (pointerId !== null || dragging || activeSpring || Math.abs(currentY) > 0.5) {
+      abortDrag(false);
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (document.hidden) onSystemInterrupt();
+  };
+
   sheetEl.addEventListener("pointerdown", onPointerDown);
-  sheetEl.addEventListener("pointermove", onPointerMove);
-  sheetEl.addEventListener("pointerup", finish);
-  sheetEl.addEventListener("pointercancel", finish);
+  sheetEl.addEventListener("lostpointercapture", onLostPointerCapture);
+  window.addEventListener("blur", onSystemInterrupt);
+  window.addEventListener("pagehide", onSystemInterrupt);
+  document.addEventListener("visibilitychange", onVisibilityChange);
 
   activeSheetDragCleanup = () => {
-    activeSpring?.cancel();
+    abortDrag(false);
     sheetEl.removeEventListener("pointerdown", onPointerDown);
-    sheetEl.removeEventListener("pointermove", onPointerMove);
-    sheetEl.removeEventListener("pointerup", finish);
-    sheetEl.removeEventListener("pointercancel", finish);
+    sheetEl.removeEventListener("lostpointercapture", onLostPointerCapture);
+    window.removeEventListener("blur", onSystemInterrupt);
+    window.removeEventListener("pagehide", onSystemInterrupt);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
   };
 }
 
