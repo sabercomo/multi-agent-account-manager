@@ -8,45 +8,46 @@
 
 - **原生 UIKit 底栏（Liquid Glass）**：通过原生 `UITabBarController` 驱动底部导航栏，支持在「更多」里自由拖拽调整顺序并实时同步到底栏。
 - **原生手感拖拽重排（浮起 + FLIP 避让 + 落座）**：「选择平台 / 平台显示与排序」与「更多」自适应半屏弹层统一采用两组直拖，拖起时卡片实体浮起带柔和投影，邻行通过 FLIP 实时让位，跨组时卡片高度同步伸缩，松手弹簧落座。
-- **消息 & 联系人原生化重构**：消息页双段切换 + 底部悬浮毛玻璃搜索 + 紧凑 `+` 菜单 + QQ 式联系人多选发起群聊/群发；联系人页按用户分组收纳与全屏资料页。
+- **消息与联系人**：消息页顶部搜索，支持按未读筛选、批量标为已读或仅从本机列表移除会话。账号多选、按状态选择、移至分组与删除统一放在「联系人」。
+- **多模型群聊**：点右上角「…」进入群聊信息，按成员或正文查找聊天记录，点结果定位原消息。点群名看本轮进度，输入区可点名或切换协作模式。
 - **全量 InsetGrouped 表单与设置页**：新增/编辑账号拆分为原生二级选择页（平台、出口节点、时区、高级代理与 Cookie）；设置页 4 分组 + 5 个二级设置页即时持久化，完整支持深浅色、安全区与键盘视口适配。
-- **未签名真机包下载**：前往本仓库 [Releases (`v0.9.15-ios-redesign.1`)](https://github.com/sabercomo/multi-agent-account-manager/releases/tag/v0.9.15-ios-redesign.1) 下载 `account-manager-ios-unsigned.ipa`（需自签安装）。
+- **安装包**：[查看已发布版本](https://github.com/sabercomo/multi-agent-account-manager/releases)。iOS 的 `account-manager-ios-unsigned.ipa` 需要自行签名，下载前请核对版本说明。
 
-### 界面与交互预览（满屏示例数据，无空态）
+### iOS v12 界面与交互
 
-> 以下页面总览与动图使用合成示例账号数据（`example.test`，非真实用户凭据）展示完整多账号、群聊、额度与代理线路效果；右侧平台拖拽动图为 **iPhone 17 · iOS 26.3 模拟器实录**。
+> 以下为 iPhone 17 标准版（iOS 26.3）模拟器实录与截图，使用独立测试账号和示例消息。动图已剪辑并加速。
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/ios-redesign/demo-populated-flow.gif" alt="完整多账号与群聊交互总览" width="260" /><br/>
-      <sub><b>主流程总览（消息 → + 菜单 → 发起群聊 → 群聊 → 联系人 → 资料页 → 更多 → 设置）</b></sub>
+      <img src="docs/ios-redesign/v12/group-search.gif" alt="群聊：查找聊天记录并定位原消息" width="260" /><br/>
+      <sub><b>群聊：查找聊天记录并定位原消息</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/ios-redesign/demo-platform-drag.gif" alt="平台两组跨组直拖实录" width="260" /><br/>
-      <sub><b>平台两组直拖（iPhone 17 实录：浮起投影 + FLIP 实时让位 + 跨组隐藏）</b></sub>
+      <img src="docs/ios-redesign/v12/contact-grouping.gif" alt="联系人：多选账号并移至分组" width="260" /><br/>
+      <sub><b>联系人：多选账号并移至分组</b></sub>
     </td>
   </tr>
 </table>
 
 <table>
   <tr>
-    <td align="center"><img src="docs/ios-redesign/design-01-messages-light.png" alt="消息列表浅色" width="190" /><br/><sub>消息列表（浅色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-07-plus-menu-light.png" alt="快捷 + 菜单" width="190" /><br/><sub>快捷 + 菜单</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-09-multiselect-light.png" alt="QQ 式发起群聊" width="190" /><br/><sub>QQ 式发起群聊</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-04-chat-light.png" alt="多模型群聊界面" width="190" /><br/><sub>多模型群聊（浅色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/messages.png" alt="消息列表" width="190" /><br/><sub>消息列表</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/group-chat.png" alt="多模型群聊" width="190" /><br/><sub>多模型群聊</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/group-info.png" alt="群聊信息" width="190" /><br/><sub>群聊信息</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/search.png" alt="查找聊天记录" width="190" /><br/><sub>查找聊天记录</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/ios-redesign/design-02-contacts-light.png" alt="联系人与额度" width="190" /><br/><sub>联系人与额度（浅色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-03-profile-light.png" alt="全屏账号资料页" width="190" /><br/><sub>全屏账号资料页</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-08-more-sheet-light.png" alt="更多自适应半屏弹层" width="190" /><br/><sub>更多半屏弹层</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-10-settings-light.png" alt="设置首页浅色" width="190" /><br/><sub>设置首页（浅色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/contacts.png" alt="联系人与额度" width="190" /><br/><sub>联系人与额度</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/selection.png" alt="多选账号" width="190" /><br/><sub>多选账号</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/move.png" alt="移至分组" width="190" /><br/><sub>移至分组</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/groups.png" alt="自定义分组" width="190" /><br/><sub>自定义分组</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/ios-redesign/design-05-messages-dark.png" alt="消息列表深色" width="190" /><br/><sub>消息列表（深色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-06-contacts-dark.png" alt="联系人与额度深色" width="190" /><br/><sub>联系人与额度（深色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-11-chat-dark.png" alt="多模型群聊深色" width="190" /><br/><sub>多模型群聊（深色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/06-platform-drag-dark.png" alt="平台直拖深色实机" width="190" /><br/><sub>平台直拖（深色实机）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/messages-dark.png" alt="消息 · 深色" width="190" /><br/><sub>消息 · 深色</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/chat-dark.png" alt="群聊 · 深色" width="190" /><br/><sub>群聊 · 深色</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/tools-dark.png" alt="群聊工具 · 深色" width="190" /><br/><sub>群聊工具 · 深色</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/selection-dark.png" alt="多选账号 · 深色" width="190" /><br/><sub>多选账号 · 深色</sub></td>
   </tr>
 </table>
 

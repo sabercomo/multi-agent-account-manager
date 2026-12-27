@@ -8,45 +8,45 @@
 
 - **Native UIKit Tab Bar (iOS 26 Liquid Glass)**: Dynamic `UITabBarController` synced with web routes, customizable via drag-to-reorder in the adaptive "More" half-sheet.
 - **Native-Feel Drag-to-Reorder (Lift + FLIP + Settle)**: Direct two-group cross-section drag in both Platform Picker and the "More" sheet with elevated card shadows, live FLIP sibling displacement, synchronized card height transitions, and smooth landing settle.
-- **Native Messages, Contacts & InsetGrouped Settings**: Two-way message filter, bottom floating glass search bar, compact `+` popover, QQ-style multi-select group/broadcast creation, full-screen account profiles, and instant-persisting iOS Settings subpages in light & dark mode.
+- **Messages and Contacts**: Search above the conversation list. Select chats to mark them as read or remove them from the local list without deleting history. Select accounts in Contacts to filter by status, move them to a group, or delete them.
+- **Multi-model group chat**: Tap **…** to search by sender or message text, then jump to the original message. Tap the group name for progress, or use the composer to mention members and change collaboration modes.
+- **Downloads**: See [published releases](https://github.com/sabercomo/multi-agent-account-manager/releases) for version details. The iOS package, `account-manager-ios-unsigned.ipa`, requires signing before installation.
 
-### UI & Interactive Previews (Populated Demo Data, Zero Empty States)
+### iOS v12 in action
 
-> Walkthrough & full-state screenshots use synthetic demo accounts (`example.test`) to showcase multi-account conversations, group chats, quotas, and proxy routing. The platform drag GIF is recorded live on **iPhone 17 · iOS 26.3 Simulator**.
->
-> Unsigned iOS `arm64` IPA download: [Releases (`v0.9.15-ios-redesign.1`)](https://github.com/sabercomo/multi-agent-account-manager/releases/tag/v0.9.15-ios-redesign.1)
+> Recorded on the iPhone 17 simulator running iOS 26.3 with synthetic accounts and messages. Both clips are trimmed and sped up.
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/ios-redesign/demo-populated-flow.gif" alt="Populated app walkthrough" width="260" /><br/>
-      <sub><b>Full Flow (Messages → + Menu → Multi-Select → Group Chat → Contacts → Profile → More → Settings)</b></sub>
+      <img src="docs/ios-redesign/v12/group-search.gif" alt="Group chat: search and jump to a message" width="260" /><br/>
+      <sub><b>Group chat: search and jump to a message</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/ios-redesign/demo-platform-drag.gif" alt="Platform two-group FLIP drag reorder" width="260" /><br/>
-      <sub><b>Platform Two-Group Direct Drag (Live iPhone 17 FLIP Lift &amp; Sibling Shift)</b></sub>
+      <img src="docs/ios-redesign/v12/contact-grouping.gif" alt="Contacts: select accounts and move them to a group" width="260" /><br/>
+      <sub><b>Contacts: select accounts and move them to a group</b></sub>
     </td>
   </tr>
 </table>
 
 <table>
   <tr>
-    <td align="center"><img src="docs/ios-redesign/design-01-messages-light.png" alt="Messages Light" width="190" /><br/><sub>Messages (Light)</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-07-plus-menu-light.png" alt="Quick + Popover" width="190" /><br/><sub>Quick + Popover</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-09-multiselect-light.png" alt="Multi-Select Group" width="190" /><br/><sub>QQ-Style Multi-Select</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-04-chat-light.png" alt="Group Chat Light" width="190" /><br/><sub>Group Chat (Light)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/messages.png" alt="Messages" width="190" /><br/><sub>Messages</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/group-chat.png" alt="Group chat" width="190" /><br/><sub>Group chat</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/group-info.png" alt="Group info" width="190" /><br/><sub>Group info</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/search.png" alt="Message search" width="190" /><br/><sub>Message search</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/ios-redesign/design-02-contacts-light.png" alt="Contacts Light" width="190" /><br/><sub>Contacts &amp; Quotas</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-03-profile-light.png" alt="Account Profile" width="190" /><br/><sub>Account Profile</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-08-more-sheet-light.png" alt="More Half-Sheet" width="190" /><br/><sub>More Half-Sheet</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-10-settings-light.png" alt="Settings Light" width="190" /><br/><sub>Settings (Light)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/contacts.png" alt="Contacts and quotas" width="190" /><br/><sub>Contacts and quotas</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/selection.png" alt="Selecting accounts" width="190" /><br/><sub>Selecting accounts</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/move.png" alt="Move to a group" width="190" /><br/><sub>Move to a group</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/groups.png" alt="Custom groups" width="190" /><br/><sub>Custom groups</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/ios-redesign/design-05-messages-dark.png" alt="Messages Dark" width="190" /><br/><sub>Messages (Dark)</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-06-contacts-dark.png" alt="Contacts Dark" width="190" /><br/><sub>Contacts (Dark)</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-11-chat-dark.png" alt="Group Chat Dark" width="190" /><br/><sub>Group Chat (Dark)</sub></td>
-    <td align="center"><img src="docs/ios-redesign/06-platform-drag-dark.png" alt="Platform Drag Dark" width="190" /><br/><sub>Platform Drag (Dark)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/messages-dark.png" alt="Messages · Dark" width="190" /><br/><sub>Messages · Dark</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/chat-dark.png" alt="Group chat · Dark" width="190" /><br/><sub>Group chat · Dark</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/tools-dark.png" alt="Chat tools · Dark" width="190" /><br/><sub>Chat tools · Dark</sub></td>
+    <td align="center"><img src="docs/ios-redesign/v12/selection-dark.png" alt="Selection · Dark" width="190" /><br/><sub>Selection · Dark</sub></td>
   </tr>
 </table>
 
