@@ -211,7 +211,7 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     tabs.viewControllers = specs.enumerated().map { index, spec in
       Self.makeViewController(for: spec, tag: index)
     }
-    tabs.selectedIndex = max(0, min(selectedIndex, max(0, specs.count - 2)))
+    tabs.selectedIndex = max(0, min(selectedIndex, max(0, specs.count - 1)))
     tabs.view.backgroundColor = .clear
     let layer = Passthrough()
     layer.tabs = tabs
@@ -274,7 +274,7 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     }
     let style: UIUserInterfaceStyle = dark ? .dark : .light
     if tabs.overrideUserInterfaceStyle != style { tabs.overrideUserInterfaceStyle = style }
-    let clampedIndex = max(0, min(selectedIndex, max(0, nextIds.count - 2)))
+    let clampedIndex = max(0, min(selectedIndex, max(0, nextIds.count - 1)))
     if tabs.selectedIndex != clampedIndex { tabs.selectedIndex = clampedIndex }
     applyVisibility(forceReport: true)
   }

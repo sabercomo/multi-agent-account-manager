@@ -53,26 +53,35 @@ if (typeof window !== "undefined") {
 import "./styles.css";
 import "./ios_redesign.css";
 import {
+  IOS_ACCENT_PRESETS,
   IOS_DEFAULT_OVERFLOW_TABS,
   IOS_DEFAULT_PRIMARY_TABS,
   IOS_FONT_PRESETS,
   IOS_ICONS,
+  IOS_TIMEZONE_PRESETS,
+  type IosQuotaDisplayMode,
   type IosRootTabId,
   applyIosFontScale,
-  applyIosMoreDragDrop,
   attachIosEdgeSwipeBack,
   attachIosMoreDragReorder,
+  attachIosPlatformDragReorder,
   attachIosSheetDragDismiss,
   autoResizeChatInput,
   bindIosScrollBehaviors,
   detachIosGestures,
   getIosTabMeta,
+  inferIosNodeRegion,
+  inferIosNodeTimezone,
   isIosPlatform,
+  loadIosHiddenProviders,
   loadIosPersonalizedProfile,
+  loadIosQuotaDisplayMode,
   loadIosTabLayout,
   renderIosActionSheet,
   renderIosNavbar,
+  saveIosHiddenProviders,
   saveIosPersonalizedProfile,
+  saveIosQuotaDisplayMode,
   saveIosTabLayout,
 } from "./ios_redesign";
 import {
@@ -3185,18 +3194,138 @@ let mobileGroupListOpen = false;
 type MobileTab = "messages" | "contacts" | "me";
 let mobileTab: MobileTab = "messages";
 let iosActiveRootTab: IosRootTabId = "messages";
+function setMobileRootTab(next: MobileTab): void {
+  mobileTab = next;
+  iosActiveRootTab = next;
+}
+
 let iosTabLayoutLoaded = false;
 let iosTabPrimary: IosRootTabId[] = [...IOS_DEFAULT_PRIMARY_TABS];
 let iosTabOverflow: IosRootTabId[] = [...IOS_DEFAULT_OVERFLOW_TABS];
 let iosMoreSheetOpen = false;
 let iosMoreSheetJustOpened = false;
-let iosContactsAddMenuOpen = false;
 let iosPersonalizedProfile = loadIosPersonalizedProfile();
+let iosQuotaDisplayMode: IosQuotaDisplayMode = loadIosQuotaDisplayMode();
 let iosProfileAccountKey: { providerId: ProviderId; uuid: string } | null = null;
 let iosMultiSelectPage: IosMultiSelectState | null = null;
 let iosChatTrayOpen = false;
 let iosChatSettingsOpen: { mode: "direct" | "group"; key: string } | null = null;
 let iosChatMediaPage: { mode: "direct" | "group"; key: string; tab: "images" | "files" } | null = null;
+type IosAccountSubView = "main" | "platform" | "node" | "tz" | "advanced";
+let iosAccountSubView: IosAccountSubView = "main";
+let iosAccountTzSearch = "";
+let iosAccountNodeSearch = "";
+let iosAccountNodePoolId = "";
+let iosAccountNodeIdleOnly = false;
+let iosAccountGroupsTab: "batch" | "manage" = "batch";
+let iosSettingsDiagLogOpen = false;
+let iosSettingsPlatformManageOpen = false;
+let iosHiddenProviderIds: string[] | null = loadIosHiddenProviders();
+const IOS_DEFAULT_BUILTIN_PROVIDER_ORDER = ["muse", "instinct", "grok", "hark", "cue", "xiaodou", "dot", "gemini"] as const;
+
+function getIosDefaultHiddenProviders(state: ManagerSnapshot): string[] {
+  return state.providers
+    .filter((p) => p.enabled && isUnsupportedProvider(p))
+    .map((p) => p.id);
+}
+
+function getIosHiddenProviderSet(state: ManagerSnapshot): Set<string> {
+  if (iosHiddenProviderIds === null) {
+    return new Set(getIosDefaultHiddenProviders(state));
+  }
+  return new Set(iosHiddenProviderIds);
+}
+
+function isIosPlatformConfigDefault(state: ManagerSnapshot): boolean {
+  const hiddenSet = getIosHiddenProviderSet(state);
+  const defHidden = new Set(getIosDefaultHiddenProviders(state));
+  if (hiddenSet.size !== defHidden.size) return false;
+  for (const id of hiddenSet) {
+    if (!defHidden.has(id)) return false;
+  }
+  const enabledBuiltins = state.providers
+    .filter((p) => p.enabled && !p.isCustom)
+    .map((p) => p.id);
+  const visibleDefault = IOS_DEFAULT_BUILTIN_PROVIDER_ORDER.filter(
+    (id) => enabledBuiltins.includes(id) && !defHidden.has(id)
+  );
+  const visibleCurrent = enabledBuiltins.filter((id) => !hiddenSet.has(id));
+  return visibleCurrent.join(",") === visibleDefault.join(",");
+}
+
+function renderIosPlatformOrcaSections(
+  state: ManagerSnapshot,
+  selectedProviderId: ProviderId | null
+): string {
+  const enabledProvs = state.providers.filter((p) => p.enabled);
+  const hiddenSet = getIosHiddenProviderSet(state);
+  const visibleProvs = enabledProvs.filter((p) => !hiddenSet.has(p.id));
+  const hiddenProvs = enabledProvs.filter((p) => hiddenSet.has(p.id));
+  const isPicker = selectedProviderId !== null;
+
+  const renderPlatformRow = (
+    p: ProviderInfo,
+    zone: "visible" | "hidden",
+    idx: number
+  ) => {
+    const unsupported = isUnsupportedProvider(p);
+    const count = state.accounts.filter((a) => a.providerId === p.id).length;
+    const selected = isPicker && selectedProviderId === p.id;
+    const subText = unsupported
+      ? `${localizeProviderName(p)} · ${t("暂未支持")}`
+      : `${localizeProviderName(p)}${count > 0 ? ` · ${t("已有 {0} 个账号", count)}` : ""}`;
+    const canPick = isPicker && !unsupported;
+    return `
+      <div class="orca-more-row ios-plat-drag-row ${unsupported ? "is-unsupported" : ""}" data-plat-id="${escapeHtml(p.id)}" data-plat-zone="${zone}" data-plat-idx="${idx}">
+        ${
+          canPick
+            ? `<button class="orca-more-row-tap ios-plat-tap" type="button" data-ios-pick-provider="${escapeHtml(p.id)}">
+                ${renderProviderLogo(p, "ios-account-provider-logo")}
+                <span class="ios-row-body">
+                  <span class="ios-row-title">${escapeHtml(localizeProviderShortName(p))}</span>
+                  <span class="ios-row-sub tnum">${escapeHtml(subText)}</span>
+                </span>
+                ${selected ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+              </button>`
+            : `<div class="orca-more-row-tap ios-plat-tap static">
+                ${renderProviderLogo(p, "ios-account-provider-logo")}
+                <span class="ios-row-body">
+                  <span class="ios-row-title">${escapeHtml(localizeProviderShortName(p))}</span>
+                  <span class="ios-row-sub tnum">${escapeHtml(subText)}</span>
+                </span>
+              </div>`
+        }
+        <span class="orca-drag-handle ios-plat-drag-handle" data-ios-plat-drag-id="${escapeHtml(p.id)}" data-ios-plat-zone="${zone}" role="button" aria-label="${tHtml("拖动调整 {0} 顺序", escapeHtml(localizeProviderShortName(p)))}">${IOS_ICONS.grip6}</span>
+      </div>
+    `;
+  };
+
+  return `
+    <div class="orca-more-hint">${tHtml("拖动右侧手柄直接调整顺序，或跨组拖入下方隐藏。")}</div>
+    <div class="ios-section">
+      <div class="ios-section-header">
+        <span>${tHtml("支持的 AI 平台")} · <span id="ios-plat-vis-count" class="tnum">${visibleProvs.length}</span></span>
+      </div>
+      <div class="ios-group orca-more-group" id="ios-plat-visible-list" data-drop-zone="visible">
+        ${visibleProvs.map((p, idx) => renderPlatformRow(p, "visible", idx)).join("")}
+        <div class="ios-drag-empty-hint ${visibleProvs.length > 0 ? "is-hidden" : ""}">${tHtml("将平台拖到此处即可显示")}</div>
+      </div>
+    </div>
+    <div class="ios-section">
+      <div class="ios-section-header">
+        <span>${tHtml("暂未上线与已隐藏")} · <span id="ios-plat-hid-count" class="tnum">${hiddenProvs.length}</span></span>
+      </div>
+      <div class="ios-group orca-more-group" id="ios-plat-hidden-list" data-drop-zone="hidden">
+        ${hiddenProvs.map((p, idx) => renderPlatformRow(p, "hidden", idx)).join("")}
+        <div class="ios-drag-empty-hint ${hiddenProvs.length > 0 ? "is-hidden" : ""}">${tHtml("将不常用平台拖到此处即可隐藏")}</div>
+      </div>
+      <div class="ios-section-footer">${tHtml("排在首位的可用平台将作为新增账号的默认平台；隐藏平台不会删除已有账号。")}</div>
+    </div>
+  `;
+}
+
+const iosMsgCollapsedGroups = new Set<string>();
+const iosContactsCollapsedSections = new Set<string>();
 
 function ensureIosTabLayoutLoaded(supportsProxy: boolean): void {
   if (!iosTabLayoutLoaded) {
@@ -3209,7 +3338,7 @@ function ensureIosTabLayoutLoaded(supportsProxy: boolean): void {
   if (!supportsProxy) {
     iosTabPrimary = iosTabPrimary.filter((id) => id !== "proxy-pool");
     iosTabOverflow = iosTabOverflow.filter((id) => id !== "proxy-pool");
-    if (iosActiveRootTab === "proxy-pool") iosActiveRootTab = "messages";
+    if (iosActiveRootTab === "proxy-pool") setMobileRootTab("messages");
   }
 }
 
@@ -3244,7 +3373,6 @@ nativeTabWindow.__maamNativeTabSelected = (route) => {
   if (snapshot?.platform !== "ios" || modal.kind !== "none" || hasIosOverlayOpen()) return;
   if (route === "more") {
     mobileQuickMenuOpen = false;
-    iosContactsAddMenuOpen = false;
     iosMsgFilterMenuOpen = false;
     iosMoreSheetOpen = true;
     iosMoreSheetJustOpened = true;
@@ -3264,16 +3392,16 @@ nativeTabWindow.__maamNativeTabSelected = (route) => {
   const nextId = route as IosRootTabId;
   iosActiveRootTab = nextId;
   if (nextId === "messages" || nextId === "contacts" || nextId === "me") {
-    mobileTab = nextId;
+    setMobileRootTab(nextId);
   }
   mobileQuickMenuOpen = false;
-  iosContactsAddMenuOpen = false;
   iosMsgFilterMenuOpen = false;
   mobileGroupToolsOpen = false;
   mobileGroupListOpen = true;
   render();
 };
-let iosMsgBucket: "all" | "unread" | "group" = "all";
+let iosMsgBucket: "all" | "group" = "all";
+let iosMsgUnreadOnly = false;
 let iosMsgFilterMenuOpen = false;
 type IosSyncPage = "overview" | "scope" | "self_hosted" | "webdav" | "lan" | "file" | "official";
 let iosSyncPage: IosSyncPage = "overview";
@@ -4420,6 +4548,7 @@ const MODAL_INNER_SCROLL_SELECTORS = [
   ".settings-tab-body",
   ".welfare-modal-scroll",
   ".acc-group-mgr-list",
+  ".ios-account-fields",
 ];
 
 const IOS_COMPACT_SHEET_MODALS = new Set<ModalMode["kind"]>([
@@ -11141,6 +11270,19 @@ async function setModal(
   if (modal.kind === "welfare" && next.kind !== "welfare") {
     resetTurnstileSlot("welfare_email");
   }
+  if ((next.kind === "add" || next.kind === "rename") && modal.kind !== next.kind) {
+    iosAccountSubView = "main";
+    iosAccountTzSearch = "";
+    iosAccountNodeSearch = "";
+    iosAccountNodePoolId = next.proxyPoolIdDraft || "";
+    iosAccountNodeIdleOnly = false;
+  }
+  if (next.kind === "settings" && modal.kind !== "settings") {
+    iosSettingsPlatformManageOpen = false;
+  }
+  if (next.kind === "account-groups" && modal.kind !== "account-groups") {
+    iosAccountGroupsTab = "batch";
+  }
   if (!opts?.preserveReturnStack) {
     const isParentModal = modal.kind === "cue-auth" || modal.kind === "notes-mobile";
     const isChildModal =
@@ -11232,13 +11374,13 @@ async function setModal(
   } else {
     render();
   }
-  if (next.kind === "add" || next.kind === "rename") {
+  if ((next.kind === "add" || next.kind === "rename") && !isIosPlatform(snapshot?.platform)) {
     const input = document.querySelector<HTMLInputElement>("#modal-alias-input");
     if (input) {
       input.focus();
       input.select();
     }
-  } else if (next.kind === "group") {
+  } else if (next.kind === "group" && !isIosPlatform(snapshot?.platform)) {
     const input = document.querySelector<HTMLInputElement>("#modal-group-name-input");
     if (input) {
       input.focus();
@@ -14124,65 +14266,403 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     }
 
     if (isIosPlatform(state.platform)) {
+      const isEng = getLanguage() === "en";
       const settingsModal = modal;
-      const appearanceWithIosFonts =
-        activeTab === "appearance"
-          ? `${tabBodyHtml}
-            <div class="ios-section" style="margin:12px 0 0">
-              <div class="ios-section-header"><span>${tHtml("联系人资料")}</span></div>
-              <div class="ios-group">
-                <div class="ios-row static no-icon">
-                  <div class="ios-row-body">
-                    <div class="ios-row-title">${tHtml("AI 联系人资料个性化显示")}</div>
-                    <div class="ios-row-sub">${tHtml("使用账号既有平台色调与标识增强资料页顶部视觉")}</div>
-                  </div>
-                  <button id="ios-personalized-profile-toggle" class="ios-switch ${iosPersonalizedProfile ? "on" : ""}" role="switch" aria-checked="${iosPersonalizedProfile}" type="button"></button>
+      const renderIosSettingSwitch = (
+        titleText: string,
+        subText: string,
+        key: string,
+        checked: boolean,
+        idAttr = ""
+      ) => `
+        <div class="ios-row static no-icon">
+          <div class="ios-row-body">
+            <div class="ios-row-title">${escapeHtml(titleText)}</div>
+            ${subText ? `<div class="ios-row-sub">${escapeHtml(subText)}</div>` : ""}
+          </div>
+          <button ${idAttr ? `id="${idAttr}"` : ""} class="ios-switch ${checked ? "on" : ""}" role="switch" aria-checked="${checked ? "true" : "false"}" type="button" ${key ? `data-ios-setting-switch="${escapeHtml(key)}"` : ""} ${saving ? "disabled" : ""}></button>
+        </div>
+      `;
+
+      const iosEffectiveAccent =
+        appearanceConfig.accent.toLowerCase() === DEFAULT_APPEARANCE.accent.toLowerCase()
+          ? "#007AFF"
+          : appearanceConfig.accent;
+
+      let iosSubpageBody = "";
+      if (activeTab === "general" && iosSettingsPlatformManageOpen) {
+        const isPlatDef = isIosPlatformConfigDefault(state);
+        return `
+          <div class="inline-modal ios-fullscreen-modal ${shouldAnimateModal ? "animate-in" : ""}" role="dialog" aria-modal="true">
+            <div class="ios-pushed-page ios-settings-subpage" id="ios-settings-page">
+              ${renderIosNavbar({
+                title: t("平台显示与排序"),
+                backLabel: t("常规"),
+                backId: "ios-settings-plat-back-btn",
+                rightHtml: `<button id="ios-plat-reset-btn" class="ios-nav-btn" type="button" ${isPlatDef ? "disabled" : ""}>${tHtml("重置")}</button>`,
+                inlineFixed: true,
+              })}
+              <div class="ios-scroll ios-settings-scroll" role="tabpanel">
+                ${renderIosPlatformOrcaSections(state, null)}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      if (activeTab === "general") {
+        const curLang = getLanguage();
+        const enabledProvsAll = state.providers.filter((p) => p.enabled);
+        const hiddenSetAll = getIosHiddenProviderSet(state);
+        const visProvsCount = enabledProvsAll.filter((p) => !hiddenSetAll.has(p.id)).length;
+        const transEngineLabel =
+          settingsModal.translationEngine === "muse_side_chat"
+            ? t("AI 助手协议翻译")
+            : settingsModal.translationEngine === "brain"
+              ? t("本机内置大脑")
+              : t("免费翻译");
+        const transLangLabel =
+          settingsModal.translationTargetLang === "en" ? "English" : t("简体中文");
+        iosSubpageBody = `
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("语言与排序")}</span></div>
+            <div class="ios-group">
+              <div class="ios-row static no-icon">
+                <div class="ios-row-body"><div class="ios-row-title">${tHtml("界面语言")}</div></div>
+                <div class="ios-segmented ios-seg-compact">
+                  <button class="${curLang === "zh-CN" ? "active" : ""}" data-ios-set-lang="zh-CN" type="button">${tHtml("中文")}</button>
+                  <button class="${curLang === "en" ? "active" : ""}" data-ios-set-lang="en" type="button">EN</button>
+                </div>
+              </div>
+              <div class="ios-row static no-icon">
+                <div class="ios-row-body"><div class="ios-row-title">${tHtml("会话列表排序")}</div></div>
+                <div class="ios-segmented ios-seg-compact-wide">
+                  <button class="${desktopChatSortMode === "recent" ? "active" : ""}" data-chat-sort-mode="recent" type="button">${tHtml("最近活跃")}</button>
+                  <button class="${desktopChatSortMode === "manual" ? "active" : ""}" data-chat-sort-mode="manual" type="button">${tHtml("手动排序")}</button>
+                </div>
+              </div>
+              <button id="ios-general-open-platforms-btn" class="ios-row no-icon" type="button">
+                <div class="ios-row-body">
+                  <div class="ios-row-title">${tHtml("平台显示与排序")}</div>
+                  <div class="ios-row-sub">${tHtml("调整新建与筛选时的平台顺序，隐藏暂未支持平台")}</div>
+                </div>
+                <span class="ios-row-detail tnum">${visProvsCount} / ${enabledProvsAll.length}</span>
+                ${IOS_ICONS.chevron}
+              </button>
+            </div>
+          </div>
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("划词与辅助翻译")}</span></div>
+            <div class="ios-group">
+              <button id="ios-set-trans-engine-btn" class="ios-row no-icon" type="button" ${saving ? "disabled" : ""}>
+                <div class="ios-row-body">
+                  <div class="ios-row-title">${tHtml("默认翻译引擎")}</div>
+                  <div class="ios-row-sub">${tHtml("在对话长按或辅助翻译时调用")}</div>
+                </div>
+                <span class="ios-row-detail">${escapeHtml(transEngineLabel)}</span>
+                ${IOS_ICONS.chevron}
+              </button>
+              <button id="ios-set-trans-lang-btn" class="ios-row no-icon" type="button" ${saving ? "disabled" : ""}>
+                <div class="ios-row-body"><div class="ios-row-title">${tHtml("目标语言")}</div></div>
+                <span class="ios-row-detail">${escapeHtml(transLangLabel)}</span>
+                ${IOS_ICONS.chevron}
+              </button>
+            </div>
+          </div>
+        `;
+      } else if (activeTab === "appearance") {
+        const themes: Array<{ id: ThemeMode; label: string }> = [
+          { id: "system", label: t("跟随系统") },
+          { id: "light", label: t("浅色") },
+          { id: "dark", label: t("深色") },
+        ];
+        const quotaModes: Array<{ id: IosQuotaDisplayMode; label: string }> = [
+          { id: "used", label: t("已用") },
+          { id: "remaining", label: t("剩余") },
+        ];
+        iosSubpageBody = `
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("主题")}</span></div>
+            <div class="ios-group">
+              ${themes
+                .map(
+                  (tm) => `
+                    <button class="ios-row no-icon" type="button" data-appearance-theme="${tm.id}">
+                      <span class="ios-row-body"><span class="ios-row-title">${escapeHtml(tm.label)}</span></span>
+                      ${themeMode === tm.id ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+            <div class="ios-section-footer">${tHtml("「跟随系统」将根据 iOS 系统浅色/深色外观自动切换界面配色。")}</div>
+          </div>
+
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("用量百分比")}</span></div>
+            <div class="ios-group">
+              ${quotaModes
+                .map(
+                  (qm) => `
+                    <button class="ios-row no-icon" type="button" data-ios-quota-mode="${qm.id}">
+                      <span class="ios-row-body"><span class="ios-row-title">${escapeHtml(qm.label)}</span></span>
+                      ${iosQuotaDisplayMode === qm.id ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+            <div class="ios-section-footer">${tHtml("控制联系人列表及账号资料中账号配额百分比的展示口径（已用或剩余）。")}</div>
+          </div>
+
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("联系人资料")}</span></div>
+            <div class="ios-group">
+              ${renderIosSettingSwitch(
+                t("AI 联系人资料个性化显示"),
+                t("使用账号既有平台色调与标识增强资料页顶部视觉"),
+                "",
+                iosPersonalizedProfile,
+                "ios-personalized-profile-toggle"
+              )}
+            </div>
+          </div>
+
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("强调色")}</span></div>
+            <div class="ios-group">
+              <div class="swatch-row">
+                ${IOS_ACCENT_PRESETS.map((p) => {
+                  const active = iosEffectiveAccent.toLowerCase() === p.color.toLowerCase();
+                  return `<button class="swatch-dot ${p.cls} ${active ? "active" : ""}" type="button" title="${escapeHtml(isEng ? p.labelEn : p.labelZh)}" aria-label="${escapeHtml(isEng ? p.labelEn : p.labelZh)}" data-appearance-accent="${p.color}">${active ? IOS_ICONS.check : ""}</button>`;
+                }).join("")}
+              </div>
+            </div>
+          </div>
+
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("动态字体大小（Dynamic Type）")}</span></div>
+            <div class="ios-group">
+              ${IOS_FONT_PRESETS.map((f) => {
+                const active = Math.abs(settingsModal.uiZoomPercent - f.pct) <= 3;
+                return `
+                  <button class="ios-row no-icon" type="button" data-ios-font-preset="${f.pct}" ${saving ? "disabled" : ""}>
+                    <span class="ios-row-body"><span class="ios-row-title">${tHtml(f.labelKey)}</span></span>
+                    <span class="ios-row-detail tnum">${f.pct}%</span>
+                    ${active ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("列表密度与动效")}</span></div>
+            <div class="ios-group">
+              <div class="ios-row static no-icon">
+                <div class="ios-row-body"><div class="ios-row-title">${tHtml("行高密度")}</div></div>
+                <div class="ios-segmented ios-seg-compact">
+                  <button class="${appearanceConfig.density === "comfortable" ? "active" : ""}" data-appearance-density="comfortable" type="button">${tHtml("舒适")}</button>
+                  <button class="${appearanceConfig.density === "compact" ? "active" : ""}" data-appearance-density="compact" type="button">${tHtml("紧凑")}</button>
+                </div>
+              </div>
+              ${renderIosSettingSwitch(
+                t("减弱动态效果"),
+                t("关闭弹簧回弹与位移动画，遵循系统 Reduce Motion"),
+                "",
+                appearanceConfig.reduceMotion,
+                "ios-reduce-motion-switch"
+              )}
+              ${renderIosSettingSwitch(
+                t("性能优先模式"),
+                t("降低毛玻璃模糊半径以节省电量"),
+                "",
+                appearanceConfig.performanceMode,
+                "ios-perf-mode-switch"
+              )}
+            </div>
+            <div class="ios-section-footer">${tHtml("外观与字体设置即刻生效并自动保存在本机。")}</div>
+          </div>
+        `;
+      } else if (activeTab === "notifications") {
+        iosSubpageBody = `
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("通知开关")}</span></div>
+            <div class="ios-group">
+              ${renderIosSettingSwitch(
+                t("回复完成推送通知"),
+                t("当后台长回答或群聊任务完成时提醒"),
+                "replyNotificationEnabled",
+                settingsModal.replyNotificationEnabled
+              )}
+              ${renderIosSettingSwitch(
+                t("仅在后台时提醒"),
+                t("前台浏览对话时不弹出横幅"),
+                "notifyOnlyWhenBackground",
+                settingsModal.notifyOnlyWhenBackground
+              )}
+              ${renderIosSettingSwitch(
+                t("提示音"),
+                t("收到回复时播放本地提示音"),
+                "replySoundEnabled",
+                settingsModal.replySoundEnabled
+              )}
+            </div>
+          </div>
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("提示音选择（轻点试听）")}</span></div>
+            <div class="ios-group">
+              ${REPLY_SOUND_PRESETS.map(
+                (p) => `
+                  <button class="ios-row no-icon" type="button" data-ios-pick-sound="${escapeHtml(p.id)}" ${saving ? "disabled" : ""}>
+                    <span class="ios-row-body"><span class="ios-row-title">${escapeHtml(t(p.label))}</span></span>
+                    ${settingsModal.replySoundPreset === p.id ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+                  </button>
+                `
+              ).join("")}
+              <div class="ios-row static no-icon">
+                <div class="ios-row-body">
+                  <div class="ios-row-title tnum">${tHtml("音量")}（<span id="ios-reply-sound-vol-label">${settingsModal.replySoundVolume}</span>%）</div>
+                  <input id="ios-reply-sound-volume" class="ios-range" type="range" min="10" max="100" step="5" value="${settingsModal.replySoundVolume}" ${saving ? "disabled" : ""} />
                 </div>
               </div>
             </div>
-            <div class="ios-section" style="margin:12px 0 0">
-              <div class="ios-section-header"><span>${tHtml("动态字体大小（Dynamic Type）")}</span></div>
-              <div class="ios-group">
-                ${IOS_FONT_PRESETS.map((f) => {
-                  const active = Math.abs(settingsModal.uiZoomPercent - f.pct) <= 3;
-                  return `<button class="ios-row no-icon" type="button" data-ui-zoom-preset="${f.pct}" ${saving ? "disabled" : ""}>
-                    <span class="ios-row-body"><span class="ios-row-title">${tHtml(f.labelKey)}</span></span>
-                    <span class="ios-row-detail tnum">${f.pct}%</span>
-                    ${active ? `<span style="color:var(--ios-tint);display:inline-flex;width:18px;height:18px">${IOS_ICONS.check}</span>` : ""}
-                  </button>`;
-                }).join("")}
+          </div>
+        `;
+      } else if (activeTab === "automation") {
+        const extCount = (state.externalAgents ?? []).length;
+        iosSubpageBody = `
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("传输与会话保活")}</span></div>
+            <div class="ios-group">
+              ${renderIosSettingSwitch(
+                t("协议直连模式"),
+                t("优先使用轻量协议通道减少 WebView 内存占用"),
+                "enableProtocolTransport",
+                settingsModal.enableProtocolTransport
+              )}
+              ${renderIosSettingSwitch(
+                t("同 IP 风险预警"),
+                t("当同平台 4 个及以上账号共用同一出口节点时提醒"),
+                "sharedIpWarningEnabled",
+                settingsModal.sharedIpWarningEnabled
+              )}
+              ${renderIosSettingSwitch(
+                t("自动批准只读工具调用"),
+                t("免去低风险查询步骤的手动确认"),
+                "autoApprove",
+                settingsModal.autoApprove
+              )}
+              ${renderIosSettingSwitch(
+                t("允许模型读取全局笔记本"),
+                t("在对话中允许 AI 读取或记录个人笔记上下文"),
+                "",
+                Boolean(state.settings.aiNoteAccessEnabled),
+                "ios-ai-note-access-switch"
+              )}
+            </div>
+          </div>
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("视频生成自动切号")}</span></div>
+            <div class="ios-group">
+              ${renderIosSettingSwitch(
+                t("限流自动切换同组账号"),
+                t("触发频控时自动轮换冷却完成的备用账号"),
+                "museVideoAutoSwitchEnabled",
+                settingsModal.museVideoAutoSwitchEnabled
+              )}
+              <button id="ios-cycle-cooldown-btn" class="ios-row no-icon" type="button" ${saving ? "disabled" : ""}>
+                <div class="ios-row-body"><div class="ios-row-title">${tHtml("切号冷却周期")}</div></div>
+                <span class="ios-row-detail tnum">${tHtml("{0} 小时", settingsModal.museVideoCooldownHours)}</span>
+                ${IOS_ICONS.chevron}
+              </button>
+              <button id="ios-cycle-maxsw-btn" class="ios-row no-icon" type="button" ${saving ? "disabled" : ""}>
+                <div class="ios-row-body"><div class="ios-row-title">${tHtml("单任务最大切换次数")}</div></div>
+                <span class="ios-row-detail tnum">${tHtml("{0} 次", settingsModal.museVideoMaxSwitches)}</span>
+                ${IOS_ICONS.chevron}
+              </button>
+            </div>
+          </div>
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("扩展能力")}</span></div>
+            <div class="ios-group">
+              <button id="open-custom-provider-btn" class="ios-row" type="button">
+                <span class="ios-row-icon mono">${IOS_ICONS.globePlus}</span>
+                <span class="ios-row-body"><span class="ios-row-title">${tHtml("自定义隔离网页站点")}</span></span>
+                <span class="ios-row-detail tnum">${(state.customProviders ?? []).length}</span>
+                ${IOS_ICONS.chevron}
+              </button>
+              <button id="open-brain-mobile-btn" class="ios-row" type="button">
+                <span class="ios-row-icon mono">${IOS_ICONS.brain}</span>
+                <span class="ios-row-body"><span class="ios-row-title">${tHtml("本机内置大脑")}</span></span>
+                <span class="ios-row-detail">${escapeHtml(getConfiguredLocalBrainSummary(state) || t("未配置"))}</span>
+                ${IOS_ICONS.chevron}
+              </button>
+              <button id="manage-external-agents-btn" class="ios-row" type="button">
+                <span class="ios-row-icon mono">${IOS_ICONS.userPlus}</span>
+                <span class="ios-row-body"><span class="ios-row-title">${tHtml("API / CLI 外部成员")}</span></span>
+                <span class="ios-row-detail tnum">${extCount}</span>
+                ${IOS_ICONS.chevron}
+              </button>
+            </div>
+          </div>
+        `;
+      } else {
+        // network & diagnostics (exact v9.html:6371-6439)
+        const logText = settingsModal.diagPreview
+          ? `${JSON.stringify(settingsModal.diagPreview.meta, null, 2)}\n\n${settingsModal.diagPreview.logsPreview || "(empty)"}`
+          : "";
+        iosSubpageBody = `
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("iOS VPN 共存提示")}</span></div>
+            <div class="ios-info-card">
+              <span class="ios-info-icon ios-ic-indigo">${IOS_ICONS.shield}</span>
+              <div>
+                <strong>${tHtml("系统 VPN 单隧道限制：")}</strong>${tHtml("iOS 同一时间仅允许激活一个 Packet Tunnel VPN。若系统已开启其他代理工具，请在「设置 → 代理池」中切换为应用内代理模式，避免隧道抢占。")}
               </div>
-              <div class="ios-section-footer">${tHtml("即时预览并同步至界面缩放设置，不改变底部原生导航栏像素尺寸。")}</div>
-            </div>`
-          : activeTab === "network"
-            ? `${tabBodyHtml}
-              <div class="ios-section" style="margin:12px 0 0">
-                <div class="ios-section-header"><span>${tHtml("iOS VPN 共存提示")}</span></div>
-                <div class="ios-info-card">
-                  <span class="ios-info-icon ios-ic-indigo">${IOS_ICONS.shield}</span>
-                  <div>
-                    <strong>${tHtml("系统 VPN 单隧道限制：")}</strong>${tHtml("iOS 沙盒不支持绕过第三方系统 VPN；如需叠号代理分流，请在「设置 → 代理池」管理应用内节点，或在系统代理软件中为叠号设置分流规则。")}
-                  </div>
-                </div>
-              </div>`
-            : tabBodyHtml;
+            </div>
+          </div>
+          <div class="ios-section">
+            <div class="ios-section-header"><span>${tHtml("隐私与统计")}</span></div>
+            <div class="ios-group">
+              ${renderIosSettingSwitch(
+                t("发送匿名崩溃与性能统计"),
+                t("默认关闭，绝不上报账号信息、会话内容或 Cookie"),
+                "telemetryEnabled",
+                settingsModal.telemetryEnabled
+              )}
+            </div>
+          </div>
+          <div class="ios-section">
+            <div class="ios-section-header ios-diag-sec-head">
+              <span>${tHtml("脱敏运行日志")}</span>
+              <span class="ios-diag-head-ops">
+                <button id="modal-diag-export-btn" class="ios-diag-link-btn" type="button" ${saving || settingsModal.diagBusy ? "disabled" : ""}>${tHtml("导出日志")}</button>
+                <button id="ios-toggle-diag-log-btn" class="ios-diag-link-btn" type="button" ${saving || settingsModal.diagBusy ? "disabled" : ""}>${settingsModal.diagBusy ? tHtml("加载中…") : iosSettingsDiagLogOpen ? tHtml("收起") : tHtml("展开")}</button>
+              </span>
+            </div>
+            ${
+              iosSettingsDiagLogOpen && logText
+                ? `<div class="ios-group"><pre class="ios-log-box">${escapeHtml(logText)}</pre></div>`
+                : `<div class="ios-group"><div class="ios-row static no-icon"><div class="ios-row-sub">${tHtml("日志已自动脱敏，不包含真实 Cookie、密码或密钥。")}</div></div></div>`
+            }
+            ${settingsModal.diagError ? `<div class="update-error-box ios-account-inline-box">${escapeHtml(settingsModal.diagError)}</div>` : ""}
+          </div>
+        `;
+      }
+
       return `
         <div class="inline-modal ios-fullscreen-modal ${shouldAnimateModal ? "animate-in" : ""}" role="dialog" aria-modal="true">
-          <div class="ios-pushed-page" id="ios-settings-page">
+          <div class="ios-pushed-page ios-settings-subpage" id="ios-settings-page">
             ${renderIosNavbar({
               title: activeTabObj.label,
               backLabel: t("设置"),
               backId: "settings-close-x-btn",
-              rightHtml: `<button id="modal-confirm-btn" class="ios-nav-btn bold" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : t("保存")}</button>`,
               inlineFixed: true,
               disabled: saving,
             })}
-            <div class="ios-scroll settings-tab-body" role="tabpanel" data-ios-dismiss-kb="1" style="padding:14px 16px calc(36px + env(safe-area-inset-bottom, 0px))">
-              ${appearanceWithIosFonts}
-              ${modal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div>` : ""}
-              <div class="ios-section" style="margin:16px 0 0">
-                <button id="modal-cancel-btn" class="ios-btn-secondary" type="button" ${saving ? "disabled" : ""}>${tHtml("返回")}</button>
-              </div>
+            <div class="ios-scroll ios-settings-scroll" role="tabpanel" data-ios-dismiss-kb="1">
+              ${iosSubpageBody}
+              ${modal.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div></div>` : ""}
             </div>
           </div>
         </div>
@@ -14218,6 +14698,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   }
   if (modal.kind === "add" || modal.kind === "rename") {
     const creating = modal.kind === "add";
+    const iosAccountForm = isIosPlatform(platform);
     const saving = Boolean(modal.saving);
     const proxyTesting = Boolean(modal.proxyTesting);
     const supportsProxy = supportsAccountProxy(platform);
@@ -14266,6 +14747,614 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     }
     const showAccountAutoAssignWarn =
       Boolean(selectedPool && !selectedPool.dynamicRotating && !accountModal.proxyPoolNodeIdDraft);
+    const confirmLabel = isBatch
+      ? saving
+        ? t("批量导入中...")
+        : t("开始批量导入 ({0} 个)", String(batchItems.length))
+      : saving
+        ? creating
+          ? t("创建中...")
+          : t("保存中...")
+        : creating
+          ? t("创建并打开")
+          : t("保存");
+
+    if (iosAccountForm) {
+      const isEng = getLanguage() === "en";
+      const mobile = isMobilePlatform(state.platform);
+      const rawMode = modal.proxyRelayModeDraft ?? "system";
+      const relayMode = mobile && rawMode === "relay" ? "system" : rawMode;
+      const iosProvider =
+        !creating && currentAcc
+          ? (state.providers.find((p) => p.id === currentAcc.providerId) ?? targetProvider)
+          : targetProvider;
+      const iosProvShort = localizeProviderShortName(iosProvider);
+      const iosProvFull = localizeProviderName(iosProvider);
+      const navBackLabel = creating ? t("新增账号") : t("编辑账号");
+      const activeSubView: IosAccountSubView =
+        !creating && iosAccountSubView === "platform" ? "main" : iosAccountSubView;
+
+      // Sub-view 1: Platform picker with Orca-style direct cross-group drag (live on top, unsupported/hidden below)
+      if (activeSubView === "platform") {
+        const isPlatDef = isIosPlatformConfigDefault(state);
+        const curPid = accountModal.kind === "add" ? accountModal.providerId : iosProvider.id;
+        return `
+          <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+            <div class="ios-pushed-page ios-account-form-page" id="ios-account-form-page">
+              ${renderIosNavbar({
+                title: t("选择平台"),
+                backLabel: navBackLabel,
+                backId: "ios-acc-sub-back-btn",
+                rightHtml: `<button id="ios-plat-reset-btn" class="ios-nav-btn" type="button" ${isPlatDef ? "disabled" : ""}>${tHtml("重置")}</button>`,
+                inlineFixed: true,
+              })}
+              <div class="ios-scroll ios-account-fields">
+                ${renderIosPlatformOrcaSections(state, curPid)}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // Sub-view 2: Timezone picker (exact v9.html:8796-8855)
+      if (activeSubView === "tz") {
+        const tzQ = iosAccountTzSearch.trim().toLowerCase();
+        const curTz = accountModal.timezoneDraft.trim();
+        const selectedNodeOpt = poolNodeOptions.find((o) => o.id === accountModal.proxyPoolNodeIdDraft);
+        const suggestedVal = selectedNodeOpt ? inferIosNodeTimezone(selectedNodeOpt.label) : null;
+        const suggestedItem = suggestedVal
+          ? IOS_TIMEZONE_PRESETS.find((item) => item.val === suggestedVal) ?? null
+          : null;
+        const tzList = IOS_TIMEZONE_PRESETS.filter((item) => {
+          if (!tzQ) return true;
+          return (
+            item.labelZh.toLowerCase().includes(tzQ) ||
+            item.labelEn.toLowerCase().includes(tzQ) ||
+            item.val.toLowerCase().includes(tzQ) ||
+            item.offset.toLowerCase().includes(tzQ)
+          );
+        });
+        const renderTzRow = (item: (typeof IOS_TIMEZONE_PRESETS)[number]) => {
+          const selected = curTz === item.val;
+          return `
+            <button class="ios-row no-icon" type="button" data-ios-pick-tz="${escapeHtml(item.val)}">
+              <span class="ios-row-body">
+                <span class="ios-row-title">${escapeHtml(isEng ? item.labelEn : item.labelZh)}</span>
+                <span class="ios-row-sub tnum">${escapeHtml(item.val)}</span>
+              </span>
+              <span class="ios-row-detail tnum">${escapeHtml(item.offset)}</span>
+              ${selected ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+            </button>
+          `;
+        };
+        return `
+          <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+            <div class="ios-pushed-page ios-account-form-page" id="ios-account-form-page">
+              ${renderIosNavbar({
+                title: t("选择时区"),
+                backLabel: navBackLabel,
+                backId: "ios-acc-sub-back-btn",
+                inlineFixed: true,
+              })}
+              <div class="ios-scroll ios-account-fields" data-ios-dismiss-kb="1">
+                <div class="ios-search-wrap">
+                  <div class="ios-search-box">
+                    ${IOS_ICONS.search}
+                    <input id="ios-acc-tz-search" type="search" placeholder="${tHtml("搜索城市、地区或 UTC 偏移")}" value="${escapeHtml(iosAccountTzSearch)}" />
+                    ${iosAccountTzSearch ? `<button id="ios-acc-tz-search-clear" class="ios-search-clear" type="button" aria-label="${tHtml("清空搜索")}">×</button>` : ""}
+                  </div>
+                </div>
+                ${
+                  !tzQ
+                    ? `
+                      <div class="ios-section">
+                        <div class="ios-group">
+                          <button class="ios-row no-icon" type="button" data-ios-pick-tz="">
+                            <span class="ios-row-body">
+                              <span class="ios-row-title">${tHtml("跟随系统")}</span>
+                              <span class="ios-row-sub">${tHtml("留空使用设备当前时区")}</span>
+                            </span>
+                            ${curTz === "" ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+                          </button>
+                        </div>
+                      </div>
+                    `
+                    : ""
+                }
+                ${
+                  !tzQ && suggestedItem
+                    ? `
+                      <div class="ios-section">
+                        <div class="ios-section-header"><span>${tHtml("推荐 · 匹配当前出口节点")}</span></div>
+                        <div class="ios-group">${renderTzRow(suggestedItem)}</div>
+                      </div>
+                    `
+                    : ""
+                }
+                <div class="ios-section">
+                  <div class="ios-section-header"><span>${tHtml("全部时区")} · <span class="tnum">${tzList.length}</span></span></div>
+                  <div class="ios-group">
+                    ${
+                      tzList.length === 0
+                        ? `<div class="ios-empty-state compact"><div class="ios-empty-title">${tHtml("没有匹配的时区")}</div><button id="ios-acc-tz-search-reset" class="ios-empty-pill-btn" type="button">${tHtml("清空搜索")}</button></div>`
+                        : tzList.map(renderTzRow).join("")
+                    }
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // Sub-view 3: Exit node picker (exact v9.html:8857-9007)
+      if (activeSubView === "node" && supportsProxy) {
+        const activePool =
+          (iosAccountNodePoolId ? pools.find((p) => p.id === iosAccountNodePoolId) : null) ??
+          selectedPool ??
+          pools[0] ??
+          null;
+        const nodeQ = iosAccountNodeSearch.trim().toLowerCase();
+        const activePoolNodes = activePool ? buildPoolNodeOptions(activePool) : [];
+        const sameProvUsage = new Map<string, number>();
+        if (activePool) {
+          for (const a of state.accounts) {
+            if (
+              a.providerId === iosProvider.id &&
+              a.proxyPoolId === activePool.id &&
+              a.proxyPoolNodeId &&
+              (!currentAcc || a.uuid !== currentAcc.uuid)
+            ) {
+              sameProvUsage.set(a.proxyPoolNodeId, (sameProvUsage.get(a.proxyPoolNodeId) ?? 0) + 1);
+            }
+          }
+        }
+        const subNodesMap = new Map((activePool?.subscriptionNodes ?? []).map((n) => [n.id, n]));
+        const enriched = activePoolNodes.map((opt) => {
+          const sub = subNodesMap.get(opt.id);
+          const sameCnt = sameProvUsage.get(opt.id) ?? 0;
+          const proto = sub?.protocol?.toUpperCase() || (opt.id.startsWith("manual:") ? "MANUAL" : "PROXY");
+          const displayName = sub?.name || opt.label.replace(/^\[[^\]]+\]\s*/, "");
+          const region = inferIosNodeRegion(displayName, isEng);
+          return { opt, sub, sameCnt, proto, displayName, region };
+        });
+        const filteredNodes = enriched.filter((x) => {
+          if (iosAccountNodeIdleOnly && x.sameCnt > 0) return false;
+          if (!nodeQ) return true;
+          return `${x.displayName} ${x.proto} ${x.region} ${x.sub?.server ?? ""}`.toLowerCase().includes(nodeQ);
+        });
+        const regionGroups = new Map<string, typeof enriched>();
+        for (const item of filteredNodes) {
+          const arr = regionGroups.get(item.region) ?? [];
+          arr.push(item);
+          regionGroups.set(item.region, arr);
+        }
+        const renderNodeRow = (x: (typeof enriched)[number]) => {
+          const isSelected =
+            Boolean(activePool) &&
+            accountModal.proxyPoolIdDraft === activePool!.id &&
+            accountModal.proxyPoolNodeIdDraft === x.opt.id;
+          const shareTxt =
+            x.sameCnt === 0
+              ? t("{0} 空闲", iosProvShort)
+              : x.sameCnt >= 3
+                ? t("{0} 已绑 {1} 号 · 建议避开", iosProvShort, x.sameCnt)
+                : t("{0} 已绑 {1} 号", iosProvShort, x.sameCnt);
+          const shareCls = x.sameCnt >= 3 ? "ios-status-warn" : x.sameCnt === 0 ? "ios-status-ok" : "";
+          return `
+            <button class="ios-row no-icon" type="button" data-ios-pick-node-pool="${escapeHtml(activePool!.id)}" data-ios-pick-node-id="${escapeHtml(x.opt.id)}">
+              <div class="ios-row-body">
+                <div class="ios-row-title">${escapeHtml(x.displayName)}</div>
+                <div class="ios-row-sub">
+                  <span>${escapeHtml(x.proto)}</span>
+                  <span> · </span>
+                  <span class="${shareCls}">${escapeHtml(shareTxt)}</span>
+                </div>
+              </div>
+              ${isSelected ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+            </button>
+          `;
+        };
+        return `
+          <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+            <div class="ios-pushed-page ios-account-form-page" id="ios-account-form-page">
+              ${renderIosNavbar({
+                title: t("选择出口节点"),
+                backLabel: navBackLabel,
+                backId: "ios-acc-sub-back-btn",
+                rightHtml:
+                  selectedPool || accountModal.proxyDraft.trim()
+                    ? `<button id="proxy-test-btn" class="ios-nav-btn" type="button" ${saving || proxyTesting ? "disabled" : ""}>${proxyTesting ? t("测速中…") : t("测速")}</button>`
+                    : "",
+                inlineFixed: true,
+              })}
+              <div class="ios-scroll ios-account-fields" data-ios-dismiss-kb="1">
+                ${
+                  activePool && activePoolNodes.length > 0
+                    ? `
+                      <div class="ios-search-wrap">
+                        <div class="ios-search-box">
+                          ${IOS_ICONS.search}
+                          <input id="ios-acc-node-search" type="search" placeholder="${tHtml("搜索地区、节点名或协议（{0} 个）", activePoolNodes.length)}" value="${escapeHtml(iosAccountNodeSearch)}" />
+                          ${iosAccountNodeSearch ? `<button id="ios-acc-node-search-clear" class="ios-search-clear" type="button" aria-label="${tHtml("清空搜索")}">×</button>` : ""}
+                        </div>
+                      </div>
+                    `
+                    : ""
+                }
+                <div class="ios-section">
+                  <div class="ios-group">
+                    <button class="ios-row no-icon" type="button" data-ios-pick-node-clear="1">
+                      <div class="ios-row-body">
+                        <div class="ios-row-title">${tHtml("系统直连 / 不使用代理池")}</div>
+                        <div class="ios-row-sub">${accountModal.proxyDraft.trim() ? escapeHtml(accountModal.proxyDraft.trim()) : tHtml("使用系统默认网络或手动代理")}</div>
+                      </div>
+                      ${!accountModal.proxyPoolIdDraft ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+                    </button>
+                    <button class="ios-row no-icon" type="button" data-ios-acc-goto-advanced="1">
+                      <div class="ios-row-body">
+                        <div class="ios-row-title">${tHtml("手动输入独立代理 URL")}</div>
+                        <div class="ios-row-sub">${tHtml("配置 HTTP / HTTPS / SOCKS5 或前置代理")}</div>
+                      </div>
+                      ${IOS_ICONS.chevron}
+                    </button>
+                  </div>
+                </div>
+                ${
+                  pools.length > 1
+                    ? `
+                      <div class="ios-section">
+                        <div class="ios-section-header"><span>${tHtml("切换订阅池")}</span></div>
+                        <div class="ios-group">
+                          ${pools
+                            .map((pl) => {
+                              const cnt = buildPoolNodeOptions(pl).length;
+                              const isCur = activePool?.id === pl.id;
+                              return `
+                                <button class="ios-row no-icon" type="button" data-ios-switch-node-pool="${escapeHtml(pl.id)}">
+                                  <span class="ios-row-body"><span class="ios-row-title">${escapeHtml(pl.name)}</span></span>
+                                  <span class="ios-row-detail tnum">${tHtml("{0} 节点", cnt)}</span>
+                                  ${isCur ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+                                </button>
+                              `;
+                            })
+                            .join("")}
+                        </div>
+                      </div>
+                    `
+                    : ""
+                }
+                ${testRes ? `<div class="ios-section"><div id="proxy-test-result" class="proxy-test-box ${testRes.ok ? "ok" : "err"}">${escapeHtml(testRes.message)}</div></div>` : ""}
+                ${
+                  !activePool || activePoolNodes.length === 0
+                    ? `
+                      <div class="ios-empty-state compact">
+                        <div class="ios-empty-title">${tHtml("尚未配置代理池节点")}</div>
+                        <div class="ios-empty-sub">${tHtml("可前往「设置 → 代理池」导入订阅，或使用上方手动代理")}</div>
+                      </div>
+                    `
+                    : filteredNodes.length === 0
+                      ? `
+                        <div class="ios-empty-state compact">
+                          <div class="ios-empty-title">${tHtml("当前条件下没有匹配的节点")}</div>
+                          <button id="ios-acc-node-search-reset" class="ios-empty-pill-btn" type="button">${tHtml("清空搜索")}</button>
+                        </div>
+                      `
+                      : [...regionGroups.entries()]
+                          .map(
+                            ([regionLabel, list]) => `
+                              <div class="ios-section">
+                                <div class="ios-section-header"><span>${escapeHtml(regionLabel)} · <span class="tnum">${list.length}</span></span></div>
+                                <div class="ios-group">${list.map(renderNodeRow).join("")}</div>
+                              </div>
+                            `
+                          )
+                          .join("")
+                }
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // Sub-view 4: Advanced manual proxy / Cookie / Pro batch import
+      if (activeSubView === "advanced") {
+        return `
+          <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+            <div class="ios-pushed-page ios-account-form-page" id="ios-account-form-page">
+              ${renderIosNavbar({
+                title: supportsProxy ? t("高级代理与 Cookie") : t("导入 Cookie"),
+                backLabel: navBackLabel,
+                backId: "ios-acc-sub-back-btn",
+                rightHtml: `<button id="ios-acc-sub-done-btn" class="ios-nav-btn bold" type="button">${tHtml("完成")}</button>`,
+                inlineFixed: true,
+              })}
+              <div class="ios-scroll ios-account-fields" data-ios-dismiss-kb="1">
+                ${
+                  creating && hasProExtensions()
+                    ? `
+                      <div class="ios-section">
+                        <div class="ios-segmented" role="tablist">
+                          <button class="${!isBatch ? "active" : ""}" type="button" data-add-mode="single" ${saving ? "disabled" : ""}>${tHtml("单个创建")}</button>
+                          <button class="${isBatch ? "active" : ""}" type="button" data-add-mode="batch" ${saving ? "disabled" : ""}>${tHtml("批量导入 Cookie")}</button>
+                        </div>
+                      </div>
+                    `
+                    : ""
+                }
+                ${
+                  supportsProxy
+                    ? `
+                      <div class="ios-section">
+                        <div class="ios-section-header"><span>${tHtml("手动独立代理")}</span></div>
+                        <div class="ios-group">
+                          <div class="ios-account-field-block">
+                            <label class="ios-account-sublabel" for="modal-proxy-input">${tHtml("独立代理（HTTP / HTTPS / SOCKS5，留空使用系统网络）")}</label>
+                            <input id="modal-proxy-input" class="ios-account-block-input" maxlength="512" placeholder="${tHtml("http:// / https:// / socks5://user:pass@ip:port")}" value="${escapeHtml(modal.proxyDraft)}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+                          </div>
+                          <div class="ios-input-row">
+                            <label class="ios-input-label" for="modal-proxy-relay-mode-select">${tHtml("前置代理")}</label>
+                            <select id="modal-proxy-relay-mode-select" class="ios-select-inline" ${saving || proxyTesting ? "disabled" : ""}>
+                              <option value="system" ${relayMode === "system" ? "selected" : ""}>${tHtml("跟随系统代理（SOCKS5 默认）")}</option>
+                              <option value="none" ${relayMode === "none" ? "selected" : ""}>${tHtml("无（直连落地 IP，不走系统代理）")}</option>
+                            </select>
+                          </div>
+                          <div class="ios-account-proxy-actions">
+                            ${!creating && hasSessionTemplate ? `<button id="proxy-rotate-session-btn" class="ios-account-action-btn" type="button" ${saving || proxyTesting || proxyRotating ? "disabled" : ""}>${proxyRotating ? t("切换中...") : t("换 IP")}</button>` : ""}
+                            <button id="proxy-test-btn" class="ios-account-action-btn" type="button" ${saving || proxyTesting || proxyRotating ? "disabled" : ""}>${proxyTesting ? t("探测中...") : t("测速查IP")}</button>
+                          </div>
+                        </div>
+                        ${testRes ? `<div id="proxy-test-result" class="proxy-test-box ios-account-inline-box ${testRes.ok ? "ok" : "err"}">${escapeHtml(testRes.message)}</div>` : ""}
+                        <div class="ios-section-footer">${tHtml("填写手动代理并清空代理池绑定后，该账号将走独立出口；支持 Resin 粘性模板。")}</div>
+                      </div>
+                    `
+                    : ""
+                }
+                <div class="ios-section">
+                  <div class="ios-section-header"><span>${tHtml("自定义 IANA 时区")}</span></div>
+                  <div class="ios-group">
+                    <div class="ios-input-row">
+                      <label class="ios-input-label" for="modal-timezone-input">${tHtml("时区")}</label>
+                      <input id="modal-timezone-input" class="ios-input-field" maxlength="64" placeholder="${tHtml("留空跟随系统")}" value="${escapeHtml(modal.timezoneDraft)}" autocomplete="off" spellcheck="false" ${saving ? "disabled" : ""} />
+                    </div>
+                  </div>
+                </div>
+                ${
+                  isBatch
+                    ? `
+                      <div class="ios-section">
+                        <div class="ios-section-header"><span>${tHtml("批量导入 Cookie")}</span></div>
+                        <div class="ios-group">
+                          <div class="ios-account-proxy-actions">
+                            <input id="modal-batch-cookie-files" type="file" multiple accept=".json,.txt" hidden />
+                            <button id="modal-batch-file-btn" class="ios-account-action-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("选择多个文件")}</button>
+                            ${(accountModal.batchFiles?.length ?? 0) > 0 ? `<button id="modal-batch-file-clear" class="ios-account-action-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("清空文件 ({0})", String(accountModal.batchFiles?.length ?? 0))}</button>` : ""}
+                          </div>
+                          <textarea id="modal-batch-cookie-input" class="ios-textarea compact-cookie-textarea" rows="5" placeholder="${tHtml("每行一条：a=1; b=2 或 备注----a=1; b=2\n多份 Netscape / JSON 可用独立行 --- 分隔")}" ${saving ? "disabled" : ""}>${escapeHtml(accountModal.batchTextDraft ?? "")}</textarea>
+                        </div>
+                        <div class="ios-section-footer" id="modal-batch-count-hint">${tHtml("已识别 {0} 个待导入账号", String(batchItems.length))}</div>
+                      </div>
+                    `
+                    : `
+                      <div class="ios-section">
+                        <div class="ios-section-header"><span>${creating ? tHtml("导入 Cookie（可选）") : tHtml("导入 Cookie")}</span></div>
+                        <div class="ios-group">
+                          <textarea id="modal-cookie-import-input" class="ios-textarea compact-cookie-textarea" rows="4" placeholder="${tHtml("粘贴 Cookie 请求头（a=1; b=2）、Netscape cookies.txt 或浏览器导出的 JSON 数组...")}" ${saving ? "disabled" : ""}>${escapeHtml(modal.cookieDraft ?? "")}</textarea>
+                          ${
+                            !creating
+                              ? `
+                                <div class="ios-account-proxy-actions">
+                                  <button id="modal-import-cookie-btn" class="ios-account-action-btn" type="button" ${saving || modal.cookieImporting ? "disabled" : ""}>${modal.cookieImporting ? t("导入中...") : t("导入 Cookie")}</button>
+                                </div>
+                              `
+                              : ""
+                          }
+                        </div>
+                        <div class="ios-section-footer">${
+                          creating
+                            ? tHtml("留空则创建后手动登录；粘贴 Cookie 后返回并点右上角「保存」将直接导入并登录。")
+                            : tHtml("适用于 OAuth 无法在内置窗口直接登录的场景；导入后自动刷新当前账号。")
+                        }</div>
+                      </div>
+                    `
+                }
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // Main Account Create / Edit Form (1:1 match to v9.html:8668-8762)
+      const selectedNodeOpt = poolNodeOptions.find((o) => o.id === accountModal.proxyPoolNodeIdDraft);
+      const selectedSubNode = selectedPool?.subscriptionNodes?.find(
+        (n) => n.id === accountModal.proxyPoolNodeIdDraft
+      );
+      const nodeSameProvCnt =
+        selectedPool && accountModal.proxyPoolNodeIdDraft
+          ? state.accounts.filter(
+              (a) =>
+                a.providerId === iosProvider.id &&
+                a.proxyPoolId === selectedPool.id &&
+                a.proxyPoolNodeId === accountModal.proxyPoolNodeIdDraft &&
+                (!currentAcc || a.uuid !== currentAcc.uuid)
+            ).length
+          : 0;
+      const nodeSubLabel = selectedPool
+        ? selectedSubNode
+          ? `${selectedSubNode.name} · ${selectedSubNode.protocol.toUpperCase()}`
+          : selectedNodeOpt
+            ? selectedNodeOpt.label
+            : t("自动分配节点")
+        : accountModal.proxyDraft.trim()
+          ? `${t("手动出口")} · ${accountModal.proxyDraft.trim()}`
+          : pools.length > 0
+            ? t("未指定节点（点击从代理池选择）")
+            : t("系统网络（点击选择或输入代理）");
+      const nodeRightDetail = selectedPool
+        ? selectedPool.name
+        : accountModal.proxyDraft.trim()
+          ? t("手动")
+          : "";
+      const curTz = accountModal.timezoneDraft.trim();
+      const tzItem = IOS_TIMEZONE_PRESETS.find((item) => item.val === curTz);
+      const tzDetail = tzItem
+        ? `${isEng ? tzItem.shortEn : tzItem.shortZh} · ${tzItem.offset}`
+        : curTz || t("跟随系统");
+      const advDetail = isBatch
+        ? t("批量 ({0})", batchItems.length)
+        : (accountModal.cookieDraft ?? "").trim()
+          ? t("已填 Cookie")
+          : !selectedPool && accountModal.proxyDraft.trim()
+            ? t("手动代理")
+            : t("可选");
+      const topRightSaveLabel = saving ? t("保存中…") : t("保存");
+
+      return `
+        <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+          <div class="ios-pushed-page ios-account-form-page" id="ios-account-form-page">
+            <div class="ios-navbar inline-fixed scrolled">
+              <div class="ios-navbar-left">
+                <button id="modal-cancel-btn" class="ios-nav-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
+              </div>
+              <div class="ios-navbar-title">${creating ? tHtml("新增账号") : tHtml("编辑账号")}</div>
+              <div class="ios-navbar-right">
+                <button id="modal-confirm-btn" class="ios-nav-btn bold" type="button" ${saving ? "disabled" : ""}>${escapeHtml(topRightSaveLabel)}</button>
+              </div>
+            </div>
+            <div class="ios-scroll ios-account-fields" data-ios-dismiss-kb="1">
+              <div class="ios-section">
+                <div class="ios-section-header"><span>${tHtml("基本资料")}</span></div>
+                <div class="ios-group">
+                  ${
+                    creating
+                      ? `
+                        <button id="ios-acc-open-platform-btn" class="ios-row no-icon" type="button" ${saving ? "disabled" : ""}>
+                          ${renderProviderLogo(iosProvider, "ios-account-provider-logo")}
+                          <span class="ios-row-body">
+                            <span class="ios-row-title">${tHtml("所属平台")}</span>
+                            <span class="ios-row-sub">${escapeHtml(iosProvFull)}</span>
+                          </span>
+                          <span class="ios-row-detail">${escapeHtml(iosProvShort)}</span>
+                          ${IOS_ICONS.chevron}
+                        </button>
+                      `
+                      : `
+                        <div class="ios-row static no-icon">
+                          ${renderProviderLogo(iosProvider, "ios-account-provider-logo")}
+                          <div class="ios-row-body">
+                            <div class="ios-row-title">${tHtml("所属平台")}</div>
+                            <div class="ios-row-sub">${escapeHtml(iosProvFull)}</div>
+                          </div>
+                          <span class="ios-row-detail">${escapeHtml(iosProvShort)}</span>
+                        </div>
+                      `
+                  }
+                  ${
+                    !isBatch
+                      ? `
+                        <div class="ios-input-row">
+                          <label class="ios-input-label" for="modal-alias-input">${tHtml("备注名称")}</label>
+                          <input id="modal-alias-input" class="ios-input-field" maxlength="60" placeholder="${tHtml("例如：{0} 主力号", escapeHtml(iosProvShort))}" aria-label="${tHtml("备注名称")}" value="${escapeHtml(modal.draft)}" ${saving ? "disabled" : ""} />
+                        </div>
+                      `
+                      : ""
+                  }
+                  <div class="ios-input-row">
+                    <label class="ios-input-label" for="modal-group-input">${tHtml("所属分组")}</label>
+                    <input id="modal-group-input" class="ios-input-field" maxlength="32" list="modal-group-datalist" placeholder="${tHtml("例如：主力创作")}" value="${escapeHtml(modal.groupDraft ?? "")}" autocomplete="off" ${saving ? "disabled" : ""} />
+                    <datalist id="modal-group-datalist">${collectAllAccountGroupNames(state).map((g) => `<option value="${escapeHtml(g)}"></option>`).join("")}</datalist>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ios-section">
+                <div class="ios-section-header"><span>${supportsProxy ? tHtml("独立出口与环境") : tHtml("时区与环境")}</span></div>
+                <div class="ios-group">
+                  ${
+                    supportsProxy
+                      ? `
+                        <button id="ios-acc-open-node-btn" class="ios-row no-icon" type="button" ${saving ? "disabled" : ""}>
+                          <div class="ios-row-body">
+                            <div class="ios-row-title">${tHtml("出口节点")}</div>
+                            <div class="ios-row-sub tnum">${escapeHtml(nodeSubLabel)}</div>
+                            ${
+                              nodeSameProvCnt >= 3
+                                ? `<div class="ios-row-sub ios-status-warn">${tHtml("同平台已有 {0} 个账号共用此节点，建议更换空闲节点", nodeSameProvCnt)}</div>`
+                                : ""
+                            }
+                          </div>
+                          ${nodeRightDetail ? `<span class="ios-row-detail">${escapeHtml(nodeRightDetail)}</span>` : ""}
+                          ${IOS_ICONS.chevron}
+                        </button>
+                      `
+                      : ""
+                  }
+                  <button id="ios-acc-open-tz-btn" class="ios-row no-icon" type="button" ${saving ? "disabled" : ""}>
+                    <span class="ios-row-body">
+                      <span class="ios-row-title">${tHtml("时区")}</span>
+                      <span class="ios-row-sub tnum">${escapeHtml(curTz || t("跟随系统"))}</span>
+                    </span>
+                    <span class="ios-row-detail tnum">${escapeHtml(tzDetail)}</span>
+                    ${IOS_ICONS.chevron}
+                  </button>
+                  ${
+                    !creating && (currentAcc?.providerId === "hark" || currentAcc?.providerId === "muse")
+                      ? `
+                        <div class="ios-row static no-icon">
+                          <div class="ios-row-body">
+                            <div class="ios-row-title">${tHtml("轻量协议对话")}</div>
+                            <div class="ios-row-sub">${tHtml("通过独立隧道直连，降低内存占用")}</div>
+                          </div>
+                          <button id="ios-acc-lightweight-switch" class="ios-switch ${modal.lightweightChat ? "on" : ""}" role="switch" aria-checked="${Boolean(modal.lightweightChat)}" type="button" ${saving ? "disabled" : ""}></button>
+                        </div>
+                      `
+                      : ""
+                  }
+                  <button id="ios-acc-open-advanced-btn" class="ios-row no-icon" type="button" ${saving ? "disabled" : ""}>
+                    <span class="ios-row-body">
+                      <span class="ios-row-title">${supportsProxy ? tHtml("高级代理与 Cookie") : tHtml("导入 Cookie")}</span>
+                    </span>
+                    <span class="ios-row-detail">${escapeHtml(advDetail)}</span>
+                    ${IOS_ICONS.chevron}
+                  </button>
+                </div>
+                <div class="ios-section-footer">${tHtml("每个账号绑定独立出口节点与时区指纹，选节点时会自动标出同平台占用数，避免撞 IP 风控。")}</div>
+              </div>
+
+              ${
+                cookieInfo
+                  ? `
+                    <div class="ios-section">
+                      <div class="cookie-detail-box ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}">
+                        <span class="cookie-expiry-dot"></span>
+                        <span>${escapeHtml(cookieInfo.detailText)}</span>
+                      </div>
+                    </div>
+                  `
+                  : ""
+              }
+
+              ${modal.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div></div>` : ""}
+
+              ${
+                !creating && currentAcc
+                  ? `
+                    <div class="ios-section">
+                      <div class="ios-section-header"><span>${tHtml("账号操作")}</span></div>
+                      <div class="ios-group">
+                        <button id="modal-clear-data-btn" class="ios-row no-icon ios-account-danger-row" type="button" ${saving ? "disabled" : ""}>${modal.confirmClear ? t("确认清空？") : t("清空登录缓存")}</button>
+                        <button class="ios-row no-icon ios-account-danger-row" data-provider-id="${escapeHtml(currentAcc.providerId)}" data-remove-uuid="${escapeHtml(currentAcc.uuid)}" type="button" ${saving ? "disabled" : ""}>${tHtml("移除账号")}</button>
+                      </div>
+                    </div>
+                  `
+                  : ""
+              }
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card">
@@ -14430,7 +15519,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="modal-footer">
             ${!creating && currentAcc ? `<div class="modal-footer-left"><button id="modal-clear-data-btn" class="btn danger-outline" type="button" ${saving ? "disabled" : ""}>${modal.confirmClear ? t("确认清空？") : t("清空登录缓存")}</button><button class="btn danger-outline" data-provider-id="${escapeHtml(currentAcc.providerId)}" data-remove-uuid="${escapeHtml(currentAcc.uuid)}" type="button" ${saving ? "disabled" : ""}>${tHtml("移除账号")}</button></div>` : ""}
             <button id="modal-cancel-btn" class="btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
-            <button id="modal-confirm-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${isBatch ? (saving ? t("批量导入中...") : t("开始批量导入 ({0} 个)", String(batchItems.length))) : (saving ? (creating ? t("创建中...") : t("保存中...")) : (creating ? t("创建并打开") : t("保存")))}</button>
+            <button id="modal-confirm-btn" class="btn primary" type="button" ${saving ? "disabled" : ""}>${confirmLabel}</button>
           </div>
         </div>
       </div>
@@ -16154,6 +17243,67 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const tModal = modal;
     const saving = Boolean(tModal.saving);
     const templates: PromptTemplate[] = state.promptTemplates ?? [];
+    if (isIosPlatform(state.platform)) {
+      return `
+        <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+          <div class="ios-pushed-page ios-account-form-page" id="ios-prompts-page">
+            ${renderIosNavbar({
+              title: t("Prompt 模板"),
+              backLabel: t("返回"),
+              backId: "modal-cancel-btn",
+              inlineFixed: true,
+              disabled: saving,
+            })}
+            <div class="ios-scroll ios-account-fields" data-ios-dismiss-kb="1">
+              <div class="ios-section">
+                <div class="ios-section-header"><span>${tHtml("已有模板")} · <span class="tnum">${templates.length}</span></span></div>
+                <div class="ios-group">
+                  ${
+                    templates.length === 0
+                      ? `<div class="ios-row static no-icon"><div class="ios-row-body ios-ms-empty-body"><div class="ios-row-title ios-ms-empty-title">${tHtml("暂无模板")}</div><div class="ios-row-sub ios-ms-empty-sub">${tHtml("在聊天输入框键入 / 可按缩写快速插入模板")}</div></div></div>`
+                      : templates
+                          .map(
+                            (tpl) => `
+                              <div class="ios-row static no-icon ios-tpl-row">
+                                <div class="ios-row-body">
+                                  <div class="ios-row-title"><code class="chat-inline-code">/${escapeHtml(tpl.shortcut)}</code> · ${escapeHtml(tpl.title)}</div>
+                                  <div class="ios-row-sub">${escapeHtml(tpl.content)}</div>
+                                </div>
+                                <div class="ios-inline-row-ops">
+                                  <button class="ios-inline-link-btn" data-edit-tpl-id="${escapeHtml(tpl.id)}" type="button" ${saving ? "disabled" : ""}>${tHtml("编辑")}</button>
+                                  <button class="ios-inline-link-btn danger" data-delete-tpl-id="${escapeHtml(tpl.id)}" type="button" ${saving ? "disabled" : ""}>${tHtml("删除")}</button>
+                                </div>
+                              </div>
+                            `
+                          )
+                          .join("")
+                  }
+                </div>
+              </div>
+              <div class="ios-section">
+                <div class="ios-section-header"><span>${tModal.editingId ? tHtml("编辑模板") : tHtml("新增模板")}</span></div>
+                <div class="ios-group">
+                  <div class="ios-input-row">
+                    <label class="ios-input-label" for="tpl-shortcut-input">${tHtml("缩写")}</label>
+                    <input id="tpl-shortcut-input" class="ios-input-field" maxlength="24" placeholder="${tHtml("如 sum / tr / code")}" value="${escapeHtml(tModal.shortcutDraft)}" ${saving ? "disabled" : ""} />
+                  </div>
+                  <div class="ios-input-row">
+                    <label class="ios-input-label" for="tpl-title-input">${tHtml("名称")}</label>
+                    <input id="tpl-title-input" class="ios-input-field" maxlength="40" placeholder="${tHtml("如 总结要点")}" value="${escapeHtml(tModal.titleDraft)}" ${saving ? "disabled" : ""} />
+                  </div>
+                  <textarea id="tpl-content-input" class="ios-textarea" rows="3" maxlength="2000" placeholder="${tHtml("输入提示词正文内容…")}" ${saving ? "disabled" : ""}>${escapeHtml(tModal.contentDraft)}</textarea>
+                  <div class="ios-account-proxy-actions">
+                    ${tModal.editingId ? `<button id="tpl-cancel-edit-btn" class="ios-account-action-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消编辑")}</button>` : ""}
+                    <button id="tpl-save-btn" class="ios-account-action-btn bold" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : tModal.editingId ? t("保存修改") : t("新增模板")}</button>
+                  </div>
+                </div>
+              </div>
+              ${tModal.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(tModal.error))}</div></div>` : ""}
+            </div>
+          </div>
+        </div>
+      `;
+    }
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card group-knowledge-modal-card">
@@ -16218,6 +17368,64 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             (n.tags ?? []).some((tg) => tg.toLowerCase().includes(q))
         )
       : notes;
+    if (isIosPlatform(state.platform)) {
+      return `
+        <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+          <div class="ios-pushed-page ios-account-form-page" id="ios-notes-page">
+            ${renderIosNavbar({
+              title: t("全局笔记本"),
+              backLabel: t("返回"),
+              backId: "modal-cancel-btn",
+              rightHtml: `<button id="notes-new-btn" class="ios-nav-btn bold" type="button">${tHtml("新建")}</button>`,
+              inlineFixed: true,
+            })}
+            <div class="ios-scroll ios-account-fields" data-ios-dismiss-kb="1">
+              <div class="ios-search-wrap">
+                <div class="ios-search-box">
+                  ${IOS_ICONS.search}
+                  <input id="notes-mobile-search-input" type="search" placeholder="${tHtml("搜索笔记标题、正文或标签")}" value="${escapeHtml(nm.query)}" />
+                </div>
+              </div>
+              <div class="ios-section">
+                <div class="ios-group">
+                  <div class="ios-row static no-icon">
+                    <div class="ios-row-body">
+                      <div class="ios-row-title">${tHtml("允许 AI 读写笔记本")}</div>
+                      <div class="ios-row-sub">${state.settings.aiNoteAccessEnabled ? tHtml("单聊与群聊 AI 可读取、新建或追加") : tHtml("关闭状态：AI 不会读取或修改笔记")}</div>
+                    </div>
+                    <button id="ios-ai-note-access-switch" class="ios-switch ${state.settings.aiNoteAccessEnabled ? "on" : ""}" role="switch" aria-checked="${Boolean(state.settings.aiNoteAccessEnabled)}" type="button"></button>
+                  </div>
+                </div>
+              </div>
+              <div class="ios-section">
+                <div class="ios-section-header"><span>${tHtml("全部笔记")} · <span class="tnum">${filtered.length}</span></span></div>
+                <div class="ios-group">
+                  ${
+                    filtered.length === 0
+                      ? `<div class="ios-row static no-icon"><div class="ios-row-body ios-ms-empty-body"><div class="ios-row-title ios-ms-empty-title">${q ? tHtml("未找到匹配的笔记") : tHtml("暂无笔记")}</div><div class="ios-row-sub ios-ms-empty-sub">${tHtml("轻点右上角「新建」或在聊天中收藏摘录")}</div></div></div>`
+                      : filtered
+                          .map(
+                            (n) => `
+                              <button class="ios-row no-icon ios-note-row" type="button" data-open-note-id="${escapeHtml(n.id)}">
+                                <div class="ios-row-body">
+                                  <div class="ios-note-row-head">
+                                    <span class="ios-row-title">${n.pinned ? "📌 " : ""}${escapeHtml(n.title || t("未命名笔记"))}</span>
+                                    <span class="ios-row-detail tnum">${escapeHtml(formatShortTime(n.updatedAtMs))}</span>
+                                  </div>
+                                  <div class="ios-row-sub">${escapeHtml(n.content.replace(/\s+/g, " ").trim().slice(0, 100) || t("空白内容"))}</div>
+                                </div>
+                              </button>
+                            `
+                          )
+                          .join("")
+                  }
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card group-knowledge-modal-card">
@@ -17173,6 +18381,164 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     });
     const selectedSet = new Set(gm.selectedKeys);
     const allGroupNames = collectAllAccountGroupNames(state);
+    if (isIosPlatform(state.platform)) {
+      return `
+        <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+          <div class="ios-pushed-page ios-account-form-page" id="ios-account-groups-page">
+            ${renderIosNavbar({
+              title: t("账号分组与批量管理"),
+              backLabel: t("返回"),
+              backId: "modal-cancel-btn",
+              inlineFixed: true,
+              disabled: saving,
+            })}
+            <div class="ios-scroll ios-account-fields" data-ios-dismiss-kb="1">
+              <div class="ios-section">
+                <div class="ios-segmented">
+                  <button class="${iosAccountGroupsTab === "batch" ? "active" : ""}" data-ios-ag-tab="batch" type="button">${tHtml("批量分配")}</button>
+                  <button class="tnum ${iosAccountGroupsTab === "manage" ? "active" : ""}" data-ios-ag-tab="manage" type="button">${tHtml("分组列表 ({0})", stats.groups.length)}</button>
+                </div>
+              </div>
+              ${
+                iosAccountGroupsTab === "batch"
+                  ? `
+                    <div class="ios-search-wrap">
+                      <div class="ios-search-box">
+                        ${IOS_ICONS.search}
+                        <input id="acc-group-mgr-search" type="search" placeholder="${tHtml("筛选账号或分组")}" value="${escapeHtml(gm.search)}" ${saving ? "disabled" : ""} />
+                      </div>
+                    </div>
+                    <div class="ios-section">
+                      <div class="ios-group">
+                        <div class="ios-input-row">
+                          <label class="ios-input-label" for="acc-group-mgr-provider">${tHtml("按平台")}</label>
+                          <select id="acc-group-mgr-provider" class="ios-select-inline" ${saving ? "disabled" : ""}>
+                            <option value="all" ${provFilter === "all" ? "selected" : ""}>${tHtml("全部平台")}</option>
+                            ${enabledProviders
+                              .map(
+                                (p) =>
+                                  `<option value="${escapeHtml(p.id)}" ${provFilter === p.id ? "selected" : ""}>${escapeHtml(localizeProviderShortName(p))}</option>`
+                              )
+                              .join("")}
+                          </select>
+                        </div>
+                        <div class="ios-input-row">
+                          <label class="ios-input-label" for="acc-group-mgr-status">${tHtml("按状态")}</label>
+                          <select id="acc-group-mgr-status" class="ios-select-inline" ${saving ? "disabled" : ""}>
+                            <option value="all" ${statusFilter === "all" ? "selected" : ""}>${tHtml("全部账号")}</option>
+                            <option value="logged_out" ${statusFilter === "logged_out" ? "selected" : ""}>${tHtml("仅失效需重登")}</option>
+                            <option value="ungrouped" ${statusFilter === "ungrouped" ? "selected" : ""}>${tHtml("仅未分组")}</option>
+                          </select>
+                        </div>
+                        ${
+                          visibleAccounts.length > 0
+                            ? `
+                              <div class="ios-account-proxy-actions">
+                                <button id="acc-group-mgr-select-all" class="ios-account-action-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("全选")}</button>
+                                <button id="acc-group-mgr-clear" class="ios-account-action-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("清空选择")}</button>
+                              </div>
+                            `
+                            : ""
+                        }
+                      </div>
+                    </div>
+                    <div class="ios-section">
+                      <div class="ios-section-header"><span>${tHtml("账号列表")} · <span class="tnum">${visibleAccounts.length}</span></span><span>${selectedSet.size > 0 ? tHtml("已选 {0}", selectedSet.size) : ""}</span></div>
+                      <div class="ios-group">
+                        ${
+                          visibleAccounts.length === 0
+                            ? `<div class="ios-row static no-icon"><div class="ios-row-body ios-ms-empty-body"><div class="ios-row-title ios-ms-empty-title">${tHtml("没有匹配的账号")}</div></div></div>`
+                            : visibleAccounts
+                                .map((acc) => {
+                                  const key = proxyHealthKey(acc.providerId, acc.uuid);
+                                  const prov = provMap.get(acc.providerId);
+                                  const checked = selectedSet.has(key);
+                                  const sub = `${prov ? localizeProviderShortName(prov) : acc.providerId} · ${acc.groupName?.trim() || t("未分组")}${acc.authState === "logged_out" ? ` · ${t("需重登")}` : ""}`;
+                                  return `
+                                    <button class="ios-row no-icon" type="button" data-ios-ag-toggle="${escapeHtml(key)}" ${saving ? "disabled" : ""}>
+                                      <span class="ios-check ${checked ? "checked" : ""}">${checked ? IOS_ICONS.check : ""}</span>
+                                      <div class="ios-row-body">
+                                        <div class="ios-row-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
+                                        <div class="ios-row-sub">${escapeHtml(sub)}</div>
+                                      </div>
+                                    </button>
+                                  `;
+                                })
+                                .join("")
+                        }
+                      </div>
+                    </div>
+                    ${
+                      selectedSet.size > 0
+                        ? `
+                          <div class="ios-section">
+                            <div class="ios-section-header"><span>${tHtml("批量操作（已选 {0} 个）", selectedSet.size)}</span></div>
+                            <div class="ios-group">
+                              <div class="ios-input-row">
+                                <label class="ios-input-label" for="acc-group-mgr-target">${tHtml("目标分组")}</label>
+                                <input id="acc-group-mgr-target" class="ios-input-field" maxlength="32" list="modal-group-datalist" placeholder="${tHtml("输入分组名")}" value="${escapeHtml(gm.targetGroupDraft)}" autocomplete="off" ${saving ? "disabled" : ""} />
+                                <datalist id="modal-group-datalist">${allGroupNames.map((g) => `<option value="${escapeHtml(g)}"></option>`).join("")}</datalist>
+                              </div>
+                              <div class="ios-account-proxy-actions">
+                                <button id="acc-group-mgr-apply" class="ios-account-action-btn bold" type="button" ${saving ? "disabled" : ""}>${tHtml("应用分组")}</button>
+                                <button id="acc-group-mgr-unassign" class="ios-account-action-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("移出分组")}</button>
+                                <button id="acc-group-mgr-delete" class="ios-account-action-btn danger" type="button" ${saving ? "disabled" : ""}>${tHtml("批量删除")}</button>
+                              </div>
+                            </div>
+                            ${
+                              gm.confirmBatchDelete
+                                ? `
+                                  <div class="acc-group-mgr-confirm ios-account-inline-box" role="alert">
+                                    <span>${tHtml("确认彻底移除选中的 {0} 个账号？不可撤销。", selectedSet.size)}</span>
+                                    <div class="acc-group-mgr-confirm-ops">
+                                      <button id="acc-group-mgr-delete-cancel" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>
+                                      <button id="acc-group-mgr-delete-confirm" class="btn danger mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("确认删除 ({0})", selectedSet.size)}</button>
+                                    </div>
+                                  </div>
+                                `
+                                : ""
+                            }
+                          </div>
+                        `
+                        : ""
+                    }
+                  `
+                  : `
+                    <div class="ios-section">
+                      <div class="ios-section-header"><span>${tHtml("已有分组")}</span></div>
+                      <div class="ios-group">
+                        ${
+                          stats.groups.length === 0
+                            ? `<div class="ios-row static no-icon"><div class="ios-row-body ios-ms-empty-body"><div class="ios-row-title ios-ms-empty-title">${tHtml("暂无账号分组")}</div><div class="ios-row-sub ios-ms-empty-sub">${tHtml("切换到「批量分配」勾选账号即可创建分组")}</div></div></div>`
+                            : stats.groups
+                                .map((g) => {
+                                  const draft = gm.renameDrafts[g.name] ?? g.name;
+                                  return `
+                                    <div class="ios-row static no-icon ios-ag-manage-row">
+                                      <div class="ios-row-body">
+                                        <input class="ios-ag-rename-input" maxlength="32" data-group-rename-input="${escapeHtml(g.name)}" value="${escapeHtml(draft)}" ${saving ? "disabled" : ""} />
+                                        <div class="ios-row-sub tnum">${tHtml("{0} 个账号", g.count)}</div>
+                                      </div>
+                                      <div class="ios-inline-row-ops">
+                                        <button class="ios-inline-link-btn" data-group-rename-btn="${escapeHtml(g.name)}" type="button" ${saving ? "disabled" : ""}>${tHtml("重命名")}</button>
+                                        <button class="ios-inline-link-btn danger" data-group-dissolve-btn="${escapeHtml(g.name)}" type="button" ${saving ? "disabled" : ""}>${tHtml("解散")}</button>
+                                      </div>
+                                    </div>
+                                  `;
+                                })
+                                .join("")
+                        }
+                      </div>
+                      <div class="ios-section-footer">${tHtml("解散分组仅将账号设为未分组，不会删除账号。")}</div>
+                    </div>
+                  `
+              }
+              ${gm.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(gm.error))}</div></div>` : ""}
+            </div>
+          </div>
+        </div>
+      `;
+    }
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card acc-group-mgr-card">
@@ -17634,28 +19000,19 @@ function renderConflictsHtml(state: ManagerSnapshot): string {
 
 function renderMobileQuickMenu(state: ManagerSnapshot): string {
   if (isIosPlatform(state.platform)) {
-    // On iOS Messages tab: strictly TWO actions (发起群聊, 一键群发).
-    // On iOS Contacts tab: strictly add-account options only.
-    if (iosContactsAddMenuOpen) {
-      const enabledProviders = state.providers.filter((p) => p.enabled);
-      return `
-        <div id="ios-contacts-add-backdrop" class="mobile-quick-backdrop"></div>
-        <div class="mobile-quick-menu" role="menu">
-          ${enabledProviders
-            .map((p) => {
-              const unsupported = isUnsupportedProvider(p);
-              return `<button class="mobile-quick-item ${unsupported ? "is-unsupported" : ""}" data-quick-add-provider="${escapeHtml(p.id)}" ${unsupported ? `title="${tHtml("暂未支持")}" disabled aria-disabled="true"` : ""} type="button">${renderProviderLogo(p, "mobile-quick-logo")}<span>${tHtml("新增 {0} 账号", escapeHtml(localizeProviderShortName(p)))}</span></button>`;
-            })
-            .join("")}
-        </div>
-      `;
-    }
+    // On iOS Messages tab: compact frosted popover matching v9.html (text left, icon right).
     if (!mobileQuickMenuOpen) return "";
     return `
-      <div id="mobile-quick-backdrop" class="mobile-quick-backdrop"></div>
-      <div class="mobile-quick-menu" role="menu">
-        <button class="mobile-quick-item" data-quick-action="ios-create-group" type="button">${IOS_ICONS.users}<span>${tHtml("发起群聊")}</span></button>
-        <button class="mobile-quick-item" data-quick-action="ios-broadcast" type="button">${IOS_ICONS.megaphone}<span>${tHtml("一键群发")}</span></button>
+      <div id="mobile-quick-backdrop" class="ios-popover-backdrop"></div>
+      <div class="ios-popover ios-msg-plus-popover" role="menu" aria-label="${tHtml("新建操作")}">
+        <button class="ios-popover-item" data-quick-action="ios-create-group" type="button">
+          <span>${tHtml("发起群聊")}</span>
+          ${IOS_ICONS.users}
+        </button>
+        <button class="ios-popover-item" data-quick-action="ios-broadcast" type="button">
+          <span>${tHtml("一键群发")}</span>
+          ${IOS_ICONS.megaphone}
+        </button>
       </div>
     `;
   }
@@ -17683,9 +19040,12 @@ function renderIosMsgFilterMenu(
   effectiveGroupFilter: string
 ): string {
   if (!iosMsgFilterMenuOpen || !isIosPlatform(state.platform)) return "";
-  const providers = state.providers.filter((p) => p.enabled && !isUnsupportedProvider(p));
+  const hiddenSet = getIosHiddenProviderSet(state);
+  const providers = state.providers.filter(
+    (p) => p.enabled && !isUnsupportedProvider(p) && (!hiddenSet.has(p.id) || effectiveFilter === p.id)
+  );
   const groupNames = collectAllAccountGroupNames(state);
-  const hasAdv = effectiveFilter !== "all" || effectiveGroupFilter !== ACCOUNT_GROUP_ALL;
+  const hasAdv = iosMsgUnreadOnly || effectiveFilter !== "all" || effectiveGroupFilter !== ACCOUNT_GROUP_ALL;
   const row = (label: string, attrs: string, checked: boolean, meta = "") => `
     <button class="ios-uimenu-item" type="button" ${attrs}>
       <span class="ios-uimenu-check">${checked ? IOS_ICONS.check : ""}</span>
@@ -17695,6 +19055,9 @@ function renderIosMsgFilterMenu(
   return `
     <div id="ios-msg-filter-backdrop" class="ios-popover-backdrop">
       <div class="ios-popover shift-left" role="menu">
+        <div class="ios-uimenu-sec">${tHtml("状态")}</div>
+        ${row(t("仅看未读"), `data-ios-filter-unread="1"`, iosMsgUnreadOnly)}
+        <div class="ios-uimenu-div"></div>
         <div class="ios-uimenu-sec">${tHtml("按平台")}</div>
         ${row(t("全部平台"), `data-ios-filter-platform="all"`, effectiveFilter === "all")}
         ${providers
@@ -17825,7 +19188,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       ? renderAccountGroupFilterBar(mobScopeAccounts, effectiveFilter, "mobile")
       : "";
   const unreadTotalCountAll = totalUnreadCount();
-  const iosUnreadOnly = onIos && iosMsgBucket === "unread";
+  const iosUnreadOnly = onIos && iosMsgUnreadOnly;
   const iosGroupOnly = onIos && iosMsgBucket === "group";
   const directChatMap = new Map(
     (state.cueDirectChats ?? []).map((c) => [`${c.providerId ?? "cue"}:${c.accountUuid}`, c])
@@ -18163,8 +19526,9 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
       : `${renderChatMultiSelectBar(visibleAccountKeys, "mobile")}<div class="im-chat-list wx-mob-chat-list ${chatMultiSelectMode ? "is-multi-select" : ""}">${entries.map((e) => e.html).join("")}${mobHitsHtml}</div>`;
 
   if (onIos) {
-    const hasAdvFilter = effectiveFilter !== "all" || effectiveGroupFilter !== ACCOUNT_GROUP_ALL;
+    const hasAdvFilter = iosMsgUnreadOnly || effectiveFilter !== "all" || effectiveGroupFilter !== ACCOUNT_GROUP_ALL;
     const advLabels: string[] = [];
+    if (iosMsgUnreadOnly) advLabels.push(t("仅未读"));
     if (effectiveFilter !== "all") {
       if (effectiveFilter === "external") advLabels.push("API / CLI");
       else if (effectiveFilter === "group") advLabels.push(t("群聊"));
@@ -18176,6 +19540,49 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
     if (effectiveGroupFilter !== ACCOUNT_GROUP_ALL) {
       advLabels.push(effectiveGroupFilter === ACCOUNT_GROUP_UNGROUPED ? t("未分组") : effectiveGroupFilter);
     }
+
+    const pinnedEntries = entries.filter((e) => e.pinned);
+    const recentEntries = entries.filter((e) => !e.pinned);
+    const renderIosMsgGroup = (groupKey: string, label: string, list: ImEntry[]) => {
+      if (list.length === 0) return "";
+      const collapsed = iosMsgCollapsedGroups.has(groupKey);
+      return `
+        <button class="msg-group-header ${collapsed ? "collapsed" : ""}" data-ios-msg-group="${escapeHtml(groupKey)}" aria-expanded="${!collapsed}" type="button">
+          <span class="msg-group-header-left">
+            <span class="msg-group-chevron">${IOS_ICONS.chevronDown}</span>
+            <span>${escapeHtml(label)}</span>
+          </span>
+          <span class="tnum">${list.length}</span>
+        </button>
+        ${collapsed ? "" : list.map((e) => e.html).join("")}
+      `;
+    };
+
+    const iosBodyHtml =
+      entries.length === 0 && mobSearchHits.length === 0
+        ? hasAdvFilter || q || iosGroupOnly
+          ? `
+            <div class="ios-empty-state">
+              <div class="ios-empty-title">${tHtml("没有匹配的会话")}</div>
+              <button id="ios-reset-msg-empty-btn" class="ios-empty-pill-btn" type="button">${tHtml("重置筛选条件")}</button>
+            </div>
+          `
+          : `
+            <div class="ios-empty-state">
+              <div class="ios-empty-title">${tHtml("暂无对话与账号")}</div>
+              <div class="ios-empty-sub">${tHtml("前往联系人添加账号，或轻点右上角 + 发起群聊")}</div>
+              <div class="ios-empty-actions">
+                <button id="mobile-goto-contacts-btn" class="ios-empty-pill-btn" type="button">${tHtml("前往联系人")}</button>
+                <button id="create-group-btn" class="ios-empty-pill-btn primary" type="button">${tHtml("发起群聊")}</button>
+              </div>
+            </div>
+          `
+        : `${renderChatMultiSelectBar(visibleAccountKeys, "mobile")}<div class="im-chat-list wx-mob-chat-list msg-list v2-clean ${chatMultiSelectMode ? "is-multi-select" : ""}">${
+            pinnedEntries.length > 0 && recentEntries.length > 0
+              ? `${renderIosMsgGroup("pinned", t("置顶会话"), pinnedEntries)}${renderIosMsgGroup("recent", t("最近会话"), recentEntries)}`
+              : entries.map((e) => e.html).join("")
+          }${mobHitsHtml}</div>`;
+
     return `
       ${renderIosNavbar({
         title: t("消息"),
@@ -18185,37 +19592,42 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
           <button id="mobile-quick-menu-btn" class="ios-nav-btn icon-circle" type="button" aria-label="${tHtml("快捷菜单")}">${IOS_ICONS.plus}</button>
         `,
       })}
-      <div class="mobile-im-scroll">
+      <div class="mobile-im-scroll ios-msg-scroll" data-ios-dismiss-kb="1">
         <div class="ios-large-title-wrap">
           <h1 class="ios-large-title">${tHtml("消息")}</h1>
         </div>
-        <div class="ios-search-wrap">
-          <div class="ios-search-box">
-            ${IOS_ICONS.search}
-            <input id="mobile-messages-search" type="search" placeholder="${tHtml("搜索对话、账号或群聊")}" value="${escapeHtml(mobileMessagesQuery)}" />
-            ${mobileMessagesQuery ? `<button id="mobile-messages-search-clear" class="ios-search-clear" type="button" aria-label="${tHtml("清空")}">×</button>` : ""}
-          </div>
-        </div>
         <div class="msg-seg-wrap">
-          <div class="ios-segmented" role="tablist" aria-label="${tHtml("会话筛选")}">
-            <button class="${iosMsgBucket === "all" ? "active" : ""}" data-ios-msg-bucket="all" type="button" role="tab" aria-selected="${iosMsgBucket === "all"}">${tHtml("全部")}</button>
-            <button class="tnum ${iosMsgBucket === "unread" ? "active" : ""}" data-ios-msg-bucket="unread" type="button" role="tab" aria-selected="${iosMsgBucket === "unread"}">${tHtml("未读")}${unreadTotalCountAll > 0 ? ` ${unreadTotalCountAll}` : ""}</button>
-            <button class="${iosMsgBucket === "group" ? "active" : ""}" data-ios-msg-bucket="group" type="button" role="tab" aria-selected="${iosMsgBucket === "group"}">${tHtml("群聊")}</button>
+          <div class="ios-segmented" role="tablist" aria-label="${tHtml("会话视图切换")}">
+            <button class="tnum ${iosMsgBucket === "all" ? "active" : ""}" data-ios-msg-bucket="all" type="button" role="tab" aria-selected="${iosMsgBucket === "all"}">${tHtml("全部会话")}${unreadTotalCountAll > 0 ? ` · ${unreadTotalCountAll}` : ""}</button>
+            <button class="${iosMsgBucket === "group" ? "active" : ""}" data-ios-msg-bucket="group" type="button" role="tab" aria-selected="${iosMsgBucket === "group"}">${tHtml("多模型群聊")}</button>
           </div>
         </div>
         ${
           hasAdvFilter
             ? `<div class="ios-active-filter-bar">
                 <span>${tHtml("已筛选：{0}", escapeHtml(advLabels.join(" · ")))}</span>
-                <button id="ios-clear-msg-filters-bar-btn" class="ios-active-filter-clear" type="button">${tHtml("清除")}</button>
+                <button id="ios-clear-msg-filters-bar-btn" class="ios-active-filter-clear" type="button">${tHtml("重置")}</button>
               </div>`
             : ""
         }
         ${renderGlobalNoticeStrip("mobile")}
         ${renderIosSharedIpBanner(state)}
         ${conflictsHtml}
-        ${bodyHtml}
+        ${iosBodyHtml}
       </div>
+      ${
+        !chatMultiSelectMode
+          ? `
+            <div class="msg-bottom-dock">
+              <div class="msg-bottom-search">
+                ${IOS_ICONS.search}
+                <input id="mobile-messages-search" type="search" placeholder="${tHtml("搜索账号、群聊或消息")}" value="${escapeHtml(mobileMessagesQuery)}" />
+                ${mobileMessagesQuery ? `<button id="mobile-messages-search-clear" class="ios-search-clear" type="button" aria-label="${tHtml("清除搜索")}">×</button>` : ""}
+              </div>
+            </div>
+          `
+          : ""
+      }
       ${renderMobileQuickMenu(state)}
       ${renderIosMsgFilterMenu(state, effectiveFilter, effectiveGroupFilter)}
     `;
@@ -18495,31 +19907,171 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
       `;
 
   if (isIosPlatform(state.platform)) {
+    const providerMap = new Map(state.providers.map((p) => [p.id, p]));
+    const namedGroups = collectAllAccountGroupNames(state);
+    const hasUngrouped = state.accounts.some((a) => !normalizeAccountGroupName(a.groupName));
+    const ungroupedLabel = t("未分组");
+    const sectionNames = [...namedGroups, ...(hasUngrouped ? [ungroupedLabel] : [])];
+    const showUsed = iosQuotaDisplayMode === "used";
+
+    const sectionsHtml = sectionNames
+      .map((gName) => {
+        const list = state.accounts.filter((a) => {
+          const ag = normalizeAccountGroupName(a.groupName) || ungroupedLabel;
+          if (ag !== gName) return false;
+          if (!query) return true;
+          const prov = providerMap.get(a.providerId);
+          const pName = prov ? localizeProviderShortName(prov) : a.providerId;
+          const emailStr = resolveAccountEmail(a);
+          return (
+            a.alias.toLowerCase().includes(query) ||
+            emailStr.toLowerCase().includes(query) ||
+            pName.toLowerCase().includes(query) ||
+            ag.toLowerCase().includes(query)
+          );
+        });
+        if (list.length === 0) return "";
+        const collapsed = !forceExpand && iosContactsCollapsedSections.has(gName);
+        return `
+          <div class="ios-section">
+            <button class="ios-section-header ios-contact-sec-head" type="button" data-ios-toggle-contact-sec="${escapeHtml(gName)}">
+              <span>${escapeHtml(gName)} · <span class="tnum">${list.length}</span></span>
+              <span>${collapsed ? tHtml("展开") : tHtml("收起")}</span>
+            </button>
+            ${
+              collapsed
+                ? ""
+                : `<div class="ios-group">
+                    ${list
+                      .map((acc) => {
+                        const prov = providerMap.get(acc.providerId);
+                        const pShort = prov ? localizeProviderShortName(prov) : acc.providerId;
+                        const isLoggedOut = acc.authState === "logged_out";
+                        const presence = resolveAccountPresence(state, acc);
+                        const isLimited = presence.state === "limited";
+                        const detailUsed =
+                          !isLoggedOut &&
+                          typeof acc.quotaDetail?.planUsedPercent === "number" &&
+                          Number.isFinite(acc.quotaDetail.planUsedPercent)
+                            ? Math.max(0, Math.min(100, Math.round(acc.quotaDetail.planUsedPercent)))
+                            : null;
+                        const rawPct =
+                          !isLoggedOut &&
+                          typeof acc.quotaPercent === "number" &&
+                          Number.isFinite(acc.quotaPercent)
+                            ? Math.max(0, Math.min(100, Math.round(acc.quotaPercent)))
+                            : null;
+                        const usedPct = detailUsed ?? rawPct;
+                        const statusTxt = isLoggedOut
+                          ? t("需登录")
+                          : isLimited
+                            ? t("已限流")
+                            : usedPct === null
+                              ? t("额度未知")
+                              : showUsed
+                                ? t("已用 {0}%", usedPct)
+                                : t("剩余 {0}%", 100 - usedPct);
+                        const statusCls = isLoggedOut
+                          ? "ios-status-err"
+                          : isLimited
+                            ? "ios-status-warn"
+                            : "";
+                        const pipCls = isLoggedOut ? "err" : isLimited ? "warn" : "";
+                        const accEmail = resolveAccountEmail(acc);
+                        const subText = accEmail
+                          ? `${pShort} · ${accEmail}`
+                          : pShort;
+                        return `
+                          <button class="ios-row ios-contact-acc-row" type="button" data-ios-open-profile-provider="${escapeHtml(acc.providerId)}" data-ios-open-profile-uuid="${escapeHtml(acc.uuid)}">
+                            <span class="ios-contact-av-wrap">
+                              ${renderMemberAvatarNode(state, acc, localizeAccountAlias(acc.alias), "ios-contact-av")}
+                              ${pipCls ? `<span class="ios-contact-status-pip ${pipCls}"></span>` : ""}
+                            </span>
+                            <div class="ios-row-body">
+                              <div class="ios-row-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
+                              <div class="ios-row-sub">${escapeHtml(subText)}</div>
+                            </div>
+                            <span class="ios-row-detail tnum ${statusCls}">${escapeHtml(statusTxt)}</span>
+                            ${IOS_ICONS.chevron}
+                          </button>
+                        `;
+                      })
+                      .join("")}
+                  </div>`
+            }
+          </div>
+        `;
+      })
+      .join("");
+
+    const iosExtHtml =
+      filteredExts.length > 0
+        ? `
+          <div class="ios-section">
+            <div class="ios-section-header">
+              <span>${tHtml("外部 API Agent")} · <span class="tnum">${filteredExts.length}</span></span>
+            </div>
+            <div class="ios-group">
+              ${filteredExts
+                .map((ext) => {
+                  const sub =
+                    ext.kind === "openai_api"
+                      ? `${ext.model || "API"} · ${ext.baseUrl || "OpenAI 兼容"}`
+                      : `${ext.command} ${ext.args.join(" ")}`.trim() || "CLI";
+                  return `
+                    <button class="ios-row" type="button" data-mobile-ext-chat-id="${escapeHtml(ext.id)}">
+                      <span class="ios-row-icon mono">${IOS_ICONS.sparkles}</span>
+                      <div class="ios-row-body">
+                        <div class="ios-row-title">${escapeHtml(ext.name)}</div>
+                        <div class="ios-row-sub">${escapeHtml(sub)}</div>
+                      </div>
+                      <span class="ios-row-detail">${ext.kind === "openai_api" ? "API" : "CLI"}</span>
+                      ${IOS_ICONS.chevron}
+                    </button>
+                  `;
+                })
+                .join("")}
+            </div>
+          </div>
+        `
+        : "";
+
+    const hasAnyContent = Boolean(sectionsHtml.trim() || iosExtHtml.trim());
+
     return `
       ${renderIosNavbar({
         title: t("联系人"),
         leftHtml: `<button class="ios-nav-btn" data-open-account-groups="all" type="button">${tHtml("分组")}</button>`,
-        rightHtml: `<button id="ios-contacts-add-btn" class="ios-nav-btn icon-circle" type="button" aria-label="${tHtml("新增账号")}">${IOS_ICONS.plus}</button>`,
+        rightHtml: `<button id="ios-contacts-add-btn" class="ios-nav-btn icon-circle" type="button" aria-label="${tHtml("添加账号")}">${IOS_ICONS.plus}</button>`,
       })}
-      <div class="mobile-im-scroll">
+      <div class="mobile-im-scroll" data-ios-dismiss-kb="1">
         <div class="ios-large-title-wrap">
           <h1 class="ios-large-title">${tHtml("联系人")}</h1>
         </div>
         <div class="ios-search-wrap">
           <div class="ios-search-box">
             ${IOS_ICONS.search}
-            <input id="mobile-contact-search" type="search" placeholder="${tHtml("搜索账号、群聊或 API Agent")}" value="${escapeHtml(mobileContactQuery)}" />
+            <input id="mobile-contact-search" type="search" placeholder="${tHtml("搜索账号、邮箱或 API Agent")}" value="${escapeHtml(mobileContactQuery)}" />
             ${mobileContactQuery ? `<button id="mobile-contact-search-clear" class="ios-search-clear" type="button" aria-label="${tHtml("清空")}">×</button>` : ""}
           </div>
         </div>
         ${conflictsHtml}
-        <div class="qq-group-list">
-          ${groupsHtml}
-          ${providerSectionsHtml}
-          ${extSectionHtml}
-        </div>
+        ${
+          hasAnyContent
+            ? `${sectionsHtml}${iosExtHtml}`
+            : `
+              <div class="ios-empty-state">
+                <div class="ios-empty-title">${query ? tHtml("没有匹配的账号") : tHtml("暂无账号")}</div>
+                <div class="ios-empty-sub">${query ? tHtml("换个关键词试试") : tHtml("轻点右上角 + 添加 AI 账号")}</div>
+                ${
+                  query
+                    ? `<button id="mobile-contact-search-clear-empty" class="ios-empty-pill-btn" type="button">${tHtml("清空搜索")}</button>`
+                    : `<button id="ios-contacts-empty-add-btn" class="ios-empty-pill-btn primary" type="button">${tHtml("添加账号")}</button>`
+                }
+              </div>
+            `
+        }
       </div>
-      ${renderMobileQuickMenu(state)}
     `;
   }
 
@@ -18651,42 +20203,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
           </div>
         </div>
 
-        <div class="ios-section">
-          <div class="ios-section-header"><span>${tHtml("工具与扩展")}</span></div>
-          <div class="ios-group">
-            <button id="open-notes-mobile-btn" class="ios-row" type="button">
-              <span class="ios-row-icon mono">${IOS_ICONS.note}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("全局笔记本")}</span></span>
-              <span class="ios-row-detail tnum">${(state.notes ?? []).length}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="open-prompt-templates-btn" class="ios-row" type="button">
-              <span class="ios-row-icon mono">${IOS_ICONS.sparkles}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("Prompt 模板")}</span></span>
-              <span class="ios-row-detail tnum">${(state.promptTemplates ?? []).length}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="open-custom-provider-btn" class="ios-row" type="button">
-              <span class="ios-row-icon mono">${IOS_ICONS.globePlus}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("自定义隔离网页站点")}</span></span>
-              <span class="ios-row-detail tnum">${(state.customProviders ?? []).length}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="open-brain-mobile-btn" class="ios-row" type="button">
-              <span class="ios-row-icon mono">${IOS_ICONS.brain}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("本机内置大脑")}</span></span>
-              <span class="ios-row-detail">${escapeHtml(getConfiguredLocalBrainSummary(state) || t("未配置"))}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="manage-external-agents-btn" class="ios-row" type="button">
-              <span class="ios-row-icon mono">${IOS_ICONS.userPlus}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("API / CLI 外部成员")}</span></span>
-              <span class="ios-row-detail tnum">${extCount}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-          </div>
-        </div>
-
         ${welfareHtml ? `<div class="ios-section">${welfareHtml}</div>` : ""}
 
         <div class="ios-section">
@@ -18714,7 +20230,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
               ${IOS_ICONS.chevron}
             </button>
           </div>
-          <div class="ios-section-footer">${tHtml("各账号额度与登录态请在联系人列表及账号资料页查看。")}</div>
+          <div class="ios-section-footer">${tHtml("隐私优先：所有凭据与会话默认仅保存在本机钥匙串与沙盒中；同步需由你主动配置通道。")}</div>
         </div>
       </div>
     `;
@@ -20501,6 +22017,16 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
 }
 
 async function openCreateGroupModal(state: ManagerSnapshot): Promise<void> {
+  if (isIosPlatform(state.platform)) {
+    mobileQuickMenuOpen = false;
+    iosMsgFilterMenuOpen = false;
+    iosMultiSelectPage = {
+      mode: "group", step: "pick", search: "", groupFilter: "__all__", selected: [],
+      groupName: "", workflowMode: "parallel", batchPrompt: "", batchSending: false, batchProgress: null,
+    };
+    render();
+    return;
+  }
   await setModal({
     kind: "group",
     nameDraft: t("群聊 {0}", state.groupChats.length + 1),
@@ -22236,6 +23762,8 @@ function render(): void {
   const preservedInputIds = new Set([
     "modal-alias-input",
     "modal-group-input",
+    "ios-acc-tz-search",
+    "ios-acc-node-search",
     "acc-group-mgr-search",
     "acc-group-mgr-target",
     "modal-proxy-input",
@@ -22414,7 +23942,7 @@ function render(): void {
             provider: profileProv,
             providerLogoHtml: renderProviderLogo(profileProv, "profile-hero-wm-svg"),
             avatarText: computeAvatarText(profileAcc),
-            quotaUsedMode: false,
+            quotaUsedMode: iosQuotaDisplayMode === "used",
             personalized: iosPersonalizedProfile,
             expiryFullText: profileExpiry ? profileExpiry.detailText : t("已登录"),
             expiryTone:
@@ -22434,10 +23962,11 @@ function render(): void {
             state: snapshot,
             page: iosMultiSelectPage,
             broadcastProviders: BROADCAST_PROTOCOL_PROVIDERS,
-            quotaUsedMode: false,
+            quotaUsedMode: iosQuotaDisplayMode === "used",
             english: isEng,
             localizeProviderShort: localizeProviderShortName,
             computeAvatarText,
+            canSelectGroupAccount: (acc) => isAccountGroupEligible(snapshot!, acc),
           })
         : "";
     const iosMoreHtml =
@@ -22529,7 +24058,7 @@ function render(): void {
                     : "";
               return `<button class="mobile-nav-item ${isActive ? "active" : ""}" data-ios-root-tab="${escapeHtml(id)}" type="button"><span class="mobile-nav-icon">${meta.icon}${badgeHtml}</span><span class="mobile-nav-label">${escapeHtml(label)}</span></button>`;
             }),
-            `<button class="mobile-nav-item ${iosMoreSheetOpen ? "active" : ""}" data-ios-root-tab="more" type="button"><span class="mobile-nav-icon">${IOS_ICONS.ellipsis}</span><span class="mobile-nav-label">${escapeHtml(isEng ? "More" : "更多")}</span></button>`,
+            `<button class="mobile-nav-item ${iosMoreSheetOpen || !iosTabPrimary.includes(iosActiveRootTab) ? "active" : ""}" data-ios-root-tab="more" type="button"><span class="mobile-nav-icon">${IOS_ICONS.ellipsis}</span><span class="mobile-nav-label">${escapeHtml(isEng ? "More" : "更多")}</span></button>`,
           ].join("")
         : `
             <button class="mobile-nav-item ${mobileTab === "messages" ? "active" : ""}" data-mobile-tab="messages" type="button">
@@ -22660,7 +24189,7 @@ function render(): void {
   }
   const isEngNow = getLanguage() === "en";
   syncNativeMobileTabs({
-    route: iosActiveRootTab,
+    route: iosTabPrimary.includes(iosActiveRootTab) ? iosActiveRootTab : "more",
     tabs: iosTabPrimary.map((id) => {
       const meta = getIosTabMeta(id);
       return {
@@ -22757,6 +24286,8 @@ function render(): void {
       attachIosSheetDragDismiss({
         sheetEl: document.querySelector<HTMLElement>("#ios-more-panel"),
         backdropEl: document.querySelector<HTMLElement>("#ios-more-backdrop"),
+        scrollSelector: "#ios-more-scroll",
+        headerSelector: "#ios-more-grabber, .v2-sheet-header",
         onDismissed: () => {
           iosMoreSheetOpen = false;
           render();
@@ -22765,20 +24296,29 @@ function render(): void {
       attachIosMoreDragReorder({
         primaryBox: document.querySelector<HTMLElement>("#ios-more-primary"),
         overflowBox: document.querySelector<HTMLElement>("#ios-more-overflow"),
-        onDrop: (dragId, targetZone, targetIndex) => {
-          const next = applyIosMoreDragDrop({
-            primary: iosTabPrimary,
-            overflow: iosTabOverflow,
-            dragId,
-            targetZone,
-            targetIndex,
-          });
-          if (next.changed) {
-            iosTabPrimary = next.primary;
-            iosTabOverflow = next.overflow;
+        onCommit: (nextPrimaryIds, nextOverflowIds) => {
+          const cleanPrimary: IosRootTabId[] = ["messages"];
+          for (const id of nextPrimaryIds) {
+            if (id !== "messages" && !cleanPrimary.includes(id)) cleanPrimary.push(id);
+            if (cleanPrimary.length >= 4) break;
+          }
+          const cleanOverflow: IosRootTabId[] = [];
+          for (const id of [...nextOverflowIds, ...nextPrimaryIds]) {
+            if (!cleanPrimary.includes(id) && !cleanOverflow.includes(id)) {
+              cleanOverflow.push(id);
+            }
+          }
+          if (cleanPrimary.length < 2) return;
+          const changed =
+            cleanPrimary.join(",") !== iosTabPrimary.join(",") ||
+            cleanOverflow.join(",") !== iosTabOverflow.join(",");
+          if (changed) {
+            iosTabPrimary = cleanPrimary;
+            iosTabOverflow = cleanOverflow;
+            saveIosTabLayout(iosTabPrimary, iosTabOverflow);
             if (!iosTabPrimary.includes(iosActiveRootTab)) {
               iosActiveRootTab = "messages";
-              mobileTab = "messages";
+              setMobileRootTab("messages");
             }
             render();
           }
@@ -22868,9 +24408,69 @@ function render(): void {
         pageEl: pushed,
         canSwipe: () => !isModalCloseBlocked(modal),
         onCommitPop: () => {
+          if (modal.kind === "settings" && iosSettingsPlatformManageOpen) {
+            iosSettingsPlatformManageOpen = false;
+            render();
+            return;
+          }
+          if ((modal.kind === "add" || modal.kind === "rename") && iosAccountSubView !== "main") {
+            iosAccountSubView = "main";
+            render();
+            return;
+          }
           void closeCurrentModal();
         },
       });
+      if (
+        (modal.kind === "add" && iosAccountSubView === "platform") ||
+        (modal.kind === "settings" && modal.tab === "general" && iosSettingsPlatformManageOpen)
+      ) {
+        attachIosPlatformDragReorder({
+          visibleBox: document.querySelector<HTMLElement>("#ios-plat-visible-list"),
+          hiddenBox: document.querySelector<HTMLElement>("#ios-plat-hidden-list"),
+          onLiveReorder: (visIds, hidIds) => {
+            const visEl = document.querySelector<HTMLElement>("#ios-plat-vis-count");
+            const hidEl = document.querySelector<HTMLElement>("#ios-plat-hid-count");
+            if (visEl) visEl.textContent = String(visIds.length);
+            if (hidEl) hidEl.textContent = String(hidIds.length);
+          },
+          onCommit: (nextVisible, nextHidden) => {
+            if (!snapshot) return;
+            const enabled = snapshot.providers.filter((p) => p.enabled);
+            const hasLiveVisible = nextVisible.some((id) => {
+              const pr = enabled.find((x) => x.id === id);
+              return pr && !isUnsupportedProvider(pr);
+            });
+            if (!hasLiveVisible) {
+              rerenderPreservingScroll();
+              return;
+            }
+
+            iosHiddenProviderIds = [...nextHidden];
+            saveIosHiddenProviders(iosHiddenProviderIds);
+
+            if (modal.kind === "add" && nextHidden.includes(modal.providerId)) {
+              const fallback = nextVisible.find((id) => {
+                const pr = enabled.find((x) => x.id === id);
+                return pr && !isUnsupportedProvider(pr);
+              });
+              if (fallback) modal.providerId = fallback as ProviderId;
+            }
+
+            const disabledIds = snapshot.providers.filter((p) => !p.enabled).map((p) => p.id);
+            const orderedProviderIds = [
+              ...nextVisible,
+              ...nextHidden,
+              ...disabledIds,
+            ] as ProviderId[];
+            if (orderedProviderIds.join(",") !== snapshot.providers.map((p) => p.id).join(",")) {
+              void callCommand("reorder_providers", { orderedProviderIds });
+            } else {
+              rerenderPreservingScroll();
+            }
+          },
+        });
+      }
     } else if (modal.kind !== "none" && IOS_COMPACT_SHEET_MODALS.has(modal.kind)) {
       attachIosSheetDragDismiss({
         sheetEl: document.querySelector<HTMLElement>(".inline-modal.ios-sheet-modal > .modal-card"),
@@ -23751,8 +25351,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   const MOBILE_TAB_ORDER: readonly MobileTab[] = ["messages", "contacts", "me"];
   const switchMobileTab = (next: MobileTab) => {
-    if (mobileTab === next) return;
-    mobileTab = next;
+    if (mobileTab === next && (!isIosPlatform(state.platform) || iosActiveRootTab === next)) return;
+    setMobileRootTab(next);
     mobileQuickMenuOpen = false;
     mobileGroupToolsOpen = false;
     mobileGroupListOpen = true;
@@ -23864,7 +25464,6 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#mobile-quick-menu-btn")?.addEventListener("click", (ev) => {
     ev.stopPropagation();
     iosMsgFilterMenuOpen = false;
-    iosContactsAddMenuOpen = false;
     mobileQuickMenuOpen = !mobileQuickMenuOpen;
     rerenderPreservingScroll();
   });
@@ -23872,11 +25471,29 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelectorAll<HTMLButtonElement>("[data-ios-msg-bucket]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const next = btn.dataset.iosMsgBucket;
-      if (next !== "all" && next !== "unread" && next !== "group") return;
+      if (next !== "all" && next !== "group") return;
       iosMsgBucket = next;
       if (next === "all" && chatPlatformFilter === "group") {
         chatPlatformFilter = "all";
       }
+      iosMsgFilterMenuOpen = false;
+      rerenderPreservingScroll();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-msg-group]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const gKey = btn.dataset.iosMsgGroup;
+      if (!gKey) return;
+      if (iosMsgCollapsedGroups.has(gKey)) iosMsgCollapsedGroups.delete(gKey);
+      else iosMsgCollapsedGroups.add(gKey);
+      rerenderPreservingScroll();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-filter-unread]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      iosMsgUnreadOnly = !iosMsgUnreadOnly;
       iosMsgFilterMenuOpen = false;
       rerenderPreservingScroll();
     });
@@ -23938,13 +25555,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   const clearIosMsgFilters = () => {
+    iosMsgUnreadOnly = false;
+    iosMsgBucket = "all";
     chatPlatformFilter = "all";
     selectedAccountGroupFilter = ACCOUNT_GROUP_ALL;
+    mobileMessagesQuery = "";
     iosMsgFilterMenuOpen = false;
     rerenderPreservingScroll();
   };
   document.querySelector("#ios-clear-msg-filters-btn")?.addEventListener("click", clearIosMsgFilters);
   document.querySelector("#ios-clear-msg-filters-bar-btn")?.addEventListener("click", clearIosMsgFilters);
+  document.querySelector("#ios-reset-msg-empty-btn")?.addEventListener("click", clearIosMsgFilters);
 
   document.querySelector("#ios-shared-ip-banner-btn")?.addEventListener("click", (ev) => {
     const pid = (ev.currentTarget as HTMLElement).dataset.iosPoolId?.trim() || undefined;
@@ -23967,6 +25588,215 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     render();
   });
 
+  // iOS v9 Settings Subpages immediate-persist handlers
+  const persistIosSettingsImmediate = async (m: Extract<ModalMode, { kind: "settings" }>) => {
+    try {
+      await callCommand("update_app_settings", {
+        minimizeToTray: m.minimizeToTray,
+        preventSleep: m.preventSleep,
+        telemetryEnabled: m.telemetryEnabled,
+        globalShortcut: m.globalShortcut.trim(),
+        autoApprove: m.autoApprove,
+        isolateSameProxyKeepAlive: m.isolateSameProxyKeepAlive,
+        sharedIpWarningEnabled: m.sharedIpWarningEnabled,
+        maxWarmDesktopViews: m.maxWarmDesktopViews,
+        idleReclaimMins: m.idleReclaimMins,
+        silentSyncIntervalMins: m.silentSyncIntervalMins,
+        enableProtocolTransport: m.enableProtocolTransport,
+        uiZoomPercent: m.uiZoomPercent,
+        replyNotificationEnabled: m.replyNotificationEnabled,
+        replySoundEnabled: m.replySoundEnabled,
+        replySoundPreset: m.replySoundPreset,
+        replySoundVolume: m.replySoundVolume,
+        replySoundCustomName: m.clearReplySoundCustom ? null : m.replySoundCustomName,
+        replySoundCustomDataUrl: m.clearReplySoundCustom ? null : m.replySoundCustomDataUrl,
+        clearReplySoundCustom: m.clearReplySoundCustom,
+        notifyOnlyWhenBackground: m.notifyOnlyWhenBackground,
+        translationEngine: m.translationEngine,
+        translationTargetLang: m.translationTargetLang,
+        translationSecondaryLang: m.translationSecondaryLang,
+        translationMuseUuids: m.translationMuseUuids,
+        museVideoAutoSwitchEnabled: m.museVideoAutoSwitchEnabled,
+        museVideoSwitchScope: m.museVideoSwitchScope,
+        museVideoSwitchGroup: m.museVideoSwitchGroup,
+        museVideoCooldownHours: m.museVideoCooldownHours,
+        museVideoMaxSwitches: m.museVideoMaxSwitches,
+      });
+    } catch (err) {
+      if (modal === m) {
+        m.error = String(err);
+        render();
+      }
+    }
+  };
+
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-set-lang]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const lang = btn.dataset.iosSetLang;
+      if (lang !== "zh-CN" && lang !== "en") return;
+      if (getLanguage() === lang) return;
+      setLanguage(lang);
+      render();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-quota-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const qm = btn.dataset.iosQuotaMode;
+      if (qm !== "used" && qm !== "remaining") return;
+      iosQuotaDisplayMode = qm;
+      saveIosQuotaDisplayMode(qm);
+      rerenderPreservingScroll();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-font-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "settings" || modal.saving) return;
+      const val = clampUiZoomPercent(Number(btn.dataset.iosFontPreset));
+      modal.uiZoomPercent = val;
+      void applyFrontendUiZoom(val, false);
+      rerenderPreservingScroll();
+      void persistIosSettingsImmediate(modal);
+    });
+  });
+
+  document.querySelector("#ios-reduce-motion-switch")?.addEventListener("click", () => {
+    updateAppearanceConfig({ reduceMotion: !appearanceConfig.reduceMotion });
+  });
+
+  document.querySelector("#ios-perf-mode-switch")?.addEventListener("click", () => {
+    updateAppearanceConfig({ performanceMode: !appearanceConfig.performanceMode });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-setting-switch]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "settings" || modal.saving) return;
+      const key = btn.dataset.iosSettingSwitch;
+      if (!key) return;
+      const curModal = modal;
+      if (key === "replyNotificationEnabled") curModal.replyNotificationEnabled = !curModal.replyNotificationEnabled;
+      else if (key === "notifyOnlyWhenBackground") curModal.notifyOnlyWhenBackground = !curModal.notifyOnlyWhenBackground;
+      else if (key === "replySoundEnabled") curModal.replySoundEnabled = !curModal.replySoundEnabled;
+      else if (key === "enableProtocolTransport") curModal.enableProtocolTransport = !curModal.enableProtocolTransport;
+      else if (key === "sharedIpWarningEnabled") curModal.sharedIpWarningEnabled = !curModal.sharedIpWarningEnabled;
+      else if (key === "autoApprove") curModal.autoApprove = !curModal.autoApprove;
+      else if (key === "museVideoAutoSwitchEnabled") curModal.museVideoAutoSwitchEnabled = !curModal.museVideoAutoSwitchEnabled;
+      else if (key === "telemetryEnabled") curModal.telemetryEnabled = !curModal.telemetryEnabled;
+      else return;
+      rerenderPreservingScroll();
+      void persistIosSettingsImmediate(curModal);
+    });
+  });
+
+  document.querySelector("#ios-ai-note-access-switch")?.addEventListener("click", async () => {
+    const nextEnabled = !Boolean(state.settings.aiNoteAccessEnabled);
+    try {
+      snapshot = await invoke<ManagerSnapshot>("set_ai_note_access", { enabled: nextEnabled });
+      rerenderPreservingScroll();
+    } catch (err) {
+      if (modal.kind === "settings") {
+        modal.error = String(err);
+        render();
+      }
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-pick-sound]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "settings" || modal.saving) return;
+      const presetId = btn.dataset.iosPickSound;
+      if (!presetId) return;
+      modal.replySoundPreset = presetId;
+      modal.clearReplySoundCustom = true;
+      modal.replySoundCustomDataUrl = null;
+      modal.replySoundCustomName = null;
+      playReplyNotificationSound(true, { preset: presetId, volume: modal.replySoundVolume, customDataUrl: null });
+      rerenderPreservingScroll();
+      void persistIosSettingsImmediate(modal);
+    });
+  });
+
+  document.querySelector<HTMLInputElement>("#ios-reply-sound-volume")?.addEventListener("input", (ev) => {
+    if (modal.kind !== "settings") return;
+    const val = Math.max(10, Math.min(100, Number((ev.currentTarget as HTMLInputElement).value)));
+    modal.replySoundVolume = val;
+    const lbl = document.querySelector("#ios-reply-sound-vol-label");
+    if (lbl) lbl.textContent = String(val);
+  });
+  document.querySelector<HTMLInputElement>("#ios-reply-sound-volume")?.addEventListener("change", () => {
+    if (modal.kind !== "settings") return;
+    playReplyNotificationSound(true, { preset: modal.replySoundPreset, volume: modal.replySoundVolume, customDataUrl: null });
+    void persistIosSettingsImmediate(modal);
+  });
+
+  document.querySelector("#ios-set-trans-engine-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings" || modal.saving) return;
+    const order = ["free", "muse_side_chat", "brain"];
+    const idx = order.indexOf(modal.translationEngine);
+    modal.translationEngine = order[(idx + 1) % order.length];
+    rerenderPreservingScroll();
+    void persistIosSettingsImmediate(modal);
+  });
+
+  document.querySelector("#ios-set-trans-lang-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings" || modal.saving) return;
+    modal.translationTargetLang = modal.translationTargetLang === "en" ? "zh-CN" : "en";
+    rerenderPreservingScroll();
+    void persistIosSettingsImmediate(modal);
+  });
+
+  document.querySelector("#ios-cycle-cooldown-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings" || modal.saving) return;
+    const opts = [6, 12, 24, 48, 72];
+    const idx = opts.indexOf(modal.museVideoCooldownHours);
+    modal.museVideoCooldownHours = opts[(idx + 1) % opts.length];
+    rerenderPreservingScroll();
+    void persistIosSettingsImmediate(modal);
+  });
+
+  document.querySelector("#ios-cycle-maxsw-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "settings" || modal.saving) return;
+    const opts = [1, 2, 3, 5, 8];
+    const idx = opts.indexOf(modal.museVideoMaxSwitches);
+    modal.museVideoMaxSwitches = opts[(idx + 1) % opts.length];
+    rerenderPreservingScroll();
+    void persistIosSettingsImmediate(modal);
+  });
+
+  document.querySelector("#ios-toggle-diag-log-btn")?.addEventListener("click", async () => {
+    if (modal.kind !== "settings" || modal.diagBusy) return;
+    if (iosSettingsDiagLogOpen) {
+      iosSettingsDiagLogOpen = false;
+      rerenderPreservingScroll();
+      return;
+    }
+    iosSettingsDiagLogOpen = true;
+    if (modal.diagPreview) {
+      rerenderPreservingScroll();
+      return;
+    }
+    const cur = modal;
+    cur.diagBusy = true;
+    cur.diagError = null;
+    render();
+    try {
+      const preview = await invoke<DiagnosticPreview>("build_diagnostic_preview");
+      if (modal === cur) {
+        cur.diagPreview = preview;
+      }
+    } catch (err) {
+      if (modal === cur) {
+        cur.diagError = String(err);
+      }
+    } finally {
+      if (modal === cur) {
+        cur.diagBusy = false;
+        render();
+      }
+    }
+  });
+
   document.querySelectorAll<HTMLElement>("[data-ios-root-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const target = btn.dataset.iosRootTab;
@@ -23975,17 +25805,68 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
-  document.querySelector("#ios-contacts-add-btn")?.addEventListener("click", (ev) => {
-    ev.stopPropagation();
+  const openIosAddAccount = () => {
     mobileQuickMenuOpen = false;
     iosMsgFilterMenuOpen = false;
-    iosContactsAddMenuOpen = !iosContactsAddMenuOpen;
+    const hiddenSet = getIosHiddenProviderSet(state);
+    const firstProv =
+      state.providers.find((p) => p.enabled && !isUnsupportedProvider(p) && !hiddenSet.has(p.id)) ??
+      state.providers.find((p) => p.enabled && !isUnsupportedProvider(p)) ??
+      state.providers.find((p) => p.enabled) ??
+      state.providers[0];
+    if (!firstProv) return;
+    iosAccountSubView = "main";
+    iosAccountTzSearch = "";
+    iosAccountNodeSearch = "";
+    iosAccountNodePoolId = "";
+    iosAccountNodeIdleOnly = false;
+    void setModal({
+      kind: "add",
+      providerId: firstProv.id,
+      draft: "",
+      proxyDraft: "",
+      proxyRelayModeDraft: "system",
+      proxyRelayUrlDraft: "",
+      proxyPoolIdDraft: "",
+      proxyPoolNodeIdDraft: "",
+      timezoneDraft: "",
+      groupDraft: defaultAccountGroupDraft(),
+      cookieDraft: "",
+    });
+  };
+
+  document.querySelector("#ios-contacts-add-btn")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    openIosAddAccount();
+  });
+
+  document.querySelector("#ios-contacts-empty-add-btn")?.addEventListener("click", () => {
+    openIosAddAccount();
+  });
+
+  document.querySelector("#mobile-contact-search-clear-empty")?.addEventListener("click", () => {
+    mobileContactQuery = "";
     rerenderPreservingScroll();
   });
 
-  document.querySelector("#ios-contacts-add-backdrop")?.addEventListener("click", () => {
-    iosContactsAddMenuOpen = false;
-    rerenderPreservingScroll();
+  document.querySelectorAll<HTMLElement>("[data-ios-toggle-contact-sec]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sec = btn.dataset.iosToggleContactSec;
+      if (!sec) return;
+      if (iosContactsCollapsedSections.has(sec)) iosContactsCollapsedSections.delete(sec);
+      else iosContactsCollapsedSections.add(sec);
+      rerenderPreservingScroll();
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-ios-open-profile-provider]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = btn.dataset.iosOpenProfileProvider as ProviderId | undefined;
+      const uuid = btn.dataset.iosOpenProfileUuid;
+      if (!pid || !uuid) return;
+      iosProfileAccountKey = { providerId: pid, uuid };
+      render();
+    });
   });
 
   document.querySelector("#ios-more-backdrop")?.addEventListener("click", (ev) => {
@@ -24015,7 +25896,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       iosMoreSheetOpen = false;
       if (iosTabPrimary.includes(id)) {
         iosActiveRootTab = id;
-        if (id === "messages" || id === "contacts" || id === "me") mobileTab = id;
+        if (id === "messages" || id === "contacts" || id === "me") setMobileRootTab(id);
         render();
         return;
       }
@@ -24029,7 +25910,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         void openProxyPoolModal();
       } else {
         iosActiveRootTab = id;
-        if (id === "messages" || id === "contacts" || id === "me") mobileTab = id;
+        if (id === "messages" || id === "contacts" || id === "me") setMobileRootTab(id);
         render();
       }
     });
@@ -24182,6 +26063,14 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     await openAccountSession(pid, uuid);
   });
 
+  // Apply dynamic progress fill widths via DOM style (CSP-safe under Tauri style-src nonce)
+  document.querySelectorAll<HTMLElement>("[data-progress-pct]").forEach((el) => {
+    const pct = Number(el.dataset.progressPct);
+    if (Number.isFinite(pct)) {
+      el.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    }
+  });
+
   // iOS Multi-Select (发起群聊 / 一键群发) bindings
   document.querySelector("#ios-ms-cancel-btn")?.addEventListener("click", () => {
     iosMultiSelectPage = null;
@@ -24222,14 +26111,19 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const uuid = btn.dataset.iosMsToggleUuid;
       if (!pid || !uuid) return;
       const idx = iosMultiSelectPage.selected.findIndex((s) => s.providerId === pid && s.uuid === uuid);
+      iosMultiSelectPage.error = undefined;
       if (idx >= 0) iosMultiSelectPage.selected.splice(idx, 1);
-      else iosMultiSelectPage.selected.push({ providerId: pid, uuid });
+      else if (iosMultiSelectPage.mode === "batch" || iosMultiSelectPage.selected.length < 30) {
+        iosMultiSelectPage.selected.push({ providerId: pid, uuid });
+      } else {
+        iosMultiSelectPage.error = t("单个群聊最多支持 {0} 个成员", 30);
+      }
       render();
     });
   });
   document.querySelector("#ios-ms-next-btn")?.addEventListener("click", () => {
     if (!iosMultiSelectPage) return;
-    const minReq = iosMultiSelectPage.mode === "batch" ? 1 : 2;
+    const minReq = 1;
     if (iosMultiSelectPage.selected.length < minReq) return;
     iosMultiSelectPage.step = "config";
     render();
@@ -24254,12 +26148,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const page = iosMultiSelectPage;
     if (!page || page.batchSending || !snapshot) return;
     if (page.mode === "group") {
-      if (page.selected.length < 2) return;
+      if (page.selected.length < 1 || page.selected.length > 30) return;
       const members = page.selected.map((s) => ({ providerId: s.providerId, uuid: s.uuid }));
-      const name = page.groupName.trim();
-      viewMode = "groups";
+      const name = page.groupName.trim() || t("群聊 {0}", snapshot.groupChats.length + 1);
+      page.batchSending = true;
+      page.error = undefined;
+      render();
       const ok = await callCommand("create_group_chat", { name, members });
+      page.batchSending = false;
       if (ok) {
+        viewMode = "groups";
+        setMobileRootTab("messages");
         iosMultiSelectPage = null;
         mobileGroupListOpen = false;
         const created = snapshot?.activeGroupId;
@@ -24271,6 +26170,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             commander: null,
           });
         }
+        render();
+      } else {
+        page.error = snapshot?.notice || t("创建群聊失败");
         render();
       }
     } else {
@@ -24466,7 +26368,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     void openAnnouncementsModal();
   });
 
-  document.querySelector("#mobile-quick-backdrop")?.addEventListener("click", () => {
+  document.querySelector("#mobile-quick-backdrop")?.addEventListener("click", (ev) => {
+    if (ev.target !== ev.currentTarget) return;
     mobileQuickMenuOpen = false;
     rerenderPreservingScroll();
   });
@@ -24547,7 +26450,11 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   document.querySelector("#mobile-goto-contacts-btn")?.addEventListener("click", () => {
-    mobileTab = "contacts";
+    setMobileRootTab("contacts");
+    mobileQuickMenuOpen = false;
+    iosMsgFilterMenuOpen = false;
+    mobileGroupToolsOpen = false;
+    mobileGroupListOpen = true;
     render();
   });
 
@@ -31365,7 +33272,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         await setModal({ kind: "none" });
       }
       if (isMobilePlatform(state.platform)) {
-        mobileTab = "messages";
+        setMobileRootTab("messages");
         mobileGroupListOpen = true;
       }
       viewMode = "groups";
@@ -32561,6 +34468,158 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         : "";
     modal.proxyTestResult = null;
     modal.error = undefined;
+    render();
+  });
+
+  // iOS Account Create / Edit sub-view pickers (v9.html)
+  document.querySelector("#ios-acc-open-platform-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "add") return;
+    iosAccountSubView = "platform";
+    render();
+  });
+  document.querySelector("#ios-general-open-platforms-btn")?.addEventListener("click", () => {
+    iosSettingsPlatformManageOpen = true;
+    render();
+  });
+  document.querySelector("#ios-settings-plat-back-btn")?.addEventListener("click", () => {
+    iosSettingsPlatformManageOpen = false;
+    render();
+  });
+  document.querySelector("#ios-plat-reset-btn")?.addEventListener("click", async () => {
+    iosHiddenProviderIds = null;
+    try {
+      localStorage.removeItem("maam.ios.hiddenProviders.v1");
+    } catch {}
+    const allIds = state.providers.map((p) => p.id);
+    const orderedBuiltins = IOS_DEFAULT_BUILTIN_PROVIDER_ORDER.filter((id) =>
+      allIds.includes(id)
+    );
+    const others = allIds.filter(
+      (id) => !IOS_DEFAULT_BUILTIN_PROVIDER_ORDER.includes(id as (typeof IOS_DEFAULT_BUILTIN_PROVIDER_ORDER)[number])
+    );
+    const defaultOrder = [...orderedBuiltins, ...others];
+    if (defaultOrder.join(",") !== allIds.join(",")) {
+      await callCommand("reorder_providers", { orderedProviderIds: defaultOrder });
+    } else {
+      rerenderPreservingScroll();
+    }
+  });
+  document.querySelector("#ios-acc-open-node-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "add" && modal.kind !== "rename") return;
+    iosAccountNodePoolId = modal.proxyPoolIdDraft || (state.proxyPools ?? [])[0]?.id || "";
+    iosAccountNodeSearch = "";
+    iosAccountSubView = "node";
+    render();
+  });
+  document.querySelector("#ios-acc-open-tz-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "add" && modal.kind !== "rename") return;
+    iosAccountTzSearch = "";
+    iosAccountSubView = "tz";
+    render();
+  });
+  document.querySelector("#ios-acc-open-advanced-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "add" && modal.kind !== "rename") return;
+    iosAccountSubView = "advanced";
+    render();
+  });
+  document.querySelector("#ios-acc-sub-back-btn")?.addEventListener("click", () => {
+    iosAccountSubView = "main";
+    render();
+  });
+  document.querySelector("#ios-acc-sub-done-btn")?.addEventListener("click", () => {
+    iosAccountSubView = "main";
+    render();
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-pick-provider]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "add") return;
+      const pid = btn.dataset.iosPickProvider as ProviderId | undefined;
+      if (!pid) return;
+      modal.providerId = pid;
+      modal.error = undefined;
+      iosAccountSubView = "main";
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-pick-tz]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "add" && modal.kind !== "rename") return;
+      modal.timezoneDraft = btn.dataset.iosPickTz ?? "";
+      modal.error = undefined;
+      iosAccountSubView = "main";
+      render();
+    });
+  });
+  document.querySelector<HTMLInputElement>("#ios-acc-tz-search")?.addEventListener("input", (ev) => {
+    iosAccountTzSearch = (ev.currentTarget as HTMLInputElement).value;
+    render();
+  });
+  document.querySelector("#ios-acc-tz-search-clear")?.addEventListener("click", () => {
+    iosAccountTzSearch = "";
+    render();
+  });
+  document.querySelector("#ios-acc-tz-search-reset")?.addEventListener("click", () => {
+    iosAccountTzSearch = "";
+    render();
+  });
+  document.querySelector<HTMLInputElement>("#ios-acc-node-search")?.addEventListener("input", (ev) => {
+    iosAccountNodeSearch = (ev.currentTarget as HTMLInputElement).value;
+    render();
+  });
+  document.querySelector("#ios-acc-node-search-clear")?.addEventListener("click", () => {
+    iosAccountNodeSearch = "";
+    render();
+  });
+  document.querySelector("#ios-acc-node-search-reset")?.addEventListener("click", () => {
+    iosAccountNodeSearch = "";
+    render();
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-switch-node-pool]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = btn.dataset.iosSwitchNodePool;
+      if (!pid) return;
+      iosAccountNodePoolId = pid;
+      iosAccountNodeSearch = "";
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-pick-node-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "add" && modal.kind !== "rename") return;
+      const poolId = btn.dataset.iosPickNodePool ?? "";
+      const nodeId = btn.dataset.iosPickNodeId ?? "";
+      if (!poolId) return;
+      modal.proxyPoolIdDraft = poolId;
+      modal.proxyPoolNodeIdDraft = nodeId;
+      modal.proxyTestResult = null;
+      modal.error = undefined;
+      iosAccountSubView = "main";
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-pick-node-clear]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "add" && modal.kind !== "rename") return;
+      modal.proxyPoolIdDraft = "";
+      modal.proxyPoolNodeIdDraft = "";
+      modal.proxyTestResult = null;
+      modal.error = undefined;
+      iosAccountSubView = "main";
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-ios-acc-goto-advanced]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (modal.kind !== "add" && modal.kind !== "rename") return;
+      modal.proxyPoolIdDraft = "";
+      modal.proxyPoolNodeIdDraft = "";
+      iosAccountSubView = "advanced";
+      render();
+    });
+  });
+  document.querySelector("#ios-acc-lightweight-switch")?.addEventListener("click", () => {
+    if (modal.kind !== "rename") return;
+    modal.lightweightChat = !modal.lightweightChat;
     render();
   });
 
@@ -35084,6 +37143,27 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   if (modal.kind === "account-groups") {
     const gm = modal;
+    document.querySelectorAll<HTMLButtonElement>("[data-ios-ag-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextTab = btn.dataset.iosAgTab;
+        if (nextTab !== "batch" && nextTab !== "manage") return;
+        iosAccountGroupsTab = nextTab;
+        render();
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>("[data-ios-ag-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.iosAgToggle;
+        if (!key) return;
+        const set = new Set(gm.selectedKeys);
+        if (set.has(key)) set.delete(key);
+        else set.add(key);
+        gm.selectedKeys = Array.from(set);
+        gm.confirmBatchDelete = false;
+        gm.error = undefined;
+        render();
+      });
+    });
     const provSel = document.querySelector<HTMLSelectElement>("#acc-group-mgr-provider");
     provSel?.addEventListener("change", () => {
       gm.providerFilter = provSel.value || "all";
@@ -37624,7 +39704,7 @@ async function bootstrap(): Promise<void> {
       clearUnreadForTarget(unreadKeyForGroup(target.groupId));
       viewMode = "groups";
       if (snapshot && isMobilePlatform(snapshot.platform)) {
-        mobileTab = "messages";
+        setMobileRootTab("messages");
         mobileGroupListOpen = false;
       } else {
         changeDesktopTab("chats");
@@ -39177,7 +41257,7 @@ function bindImChannelEvents(): void {
           render();
           return true;
         }
-        mobileTab = "messages";
+        setMobileRootTab("messages");
         mobileQuickMenuOpen = false;
         render();
         return true;

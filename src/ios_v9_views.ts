@@ -70,6 +70,7 @@ export interface IosMultiSelectState {
   workflowMode: GroupWorkflowMode;
   batchPrompt: string;
   batchSending: boolean;
+  error?: string;
   batchProgress: {
     total: number;
     done: number;
@@ -100,9 +101,9 @@ export function renderIosMoreSheet(opts: {
             <span class="orca-more-icon">${meta.icon}</span>
             <span class="orca-more-title">${esc(label)}</span>
           </button>
-          <span class="more-lock-badge">
+          <span class="more-lock-badge" aria-label="${esc(tr("始终在最前", "Always first"))}">
             <span>${esc(tr("始终在最前", "Always first"))}</span>
-            <span style="width:14px;height:14px;display:inline-flex">${IOS_ICONS.lock}</span>
+            <span class="more-lock-icon" aria-hidden="true">${IOS_ICONS.lock}</span>
           </span>
         </div>
       `;
@@ -121,7 +122,7 @@ export function renderIosMoreSheet(opts: {
   return `
     <div id="ios-more-backdrop" class="v2-sheet-backdrop">
       <div id="ios-more-panel" class="v2-sheet-panel orca-more-sheet ${justOpened ? "just-opened" : ""}" role="dialog" aria-modal="true" aria-label="${esc(tr("更多", "More"))}">
-        <div class="v2-sheet-grabber-wrap">
+        <div class="v2-sheet-grabber-wrap" id="ios-more-grabber">
           <div class="v2-sheet-grabber"></div>
         </div>
         <div class="v2-sheet-header">
@@ -129,9 +130,9 @@ export function renderIosMoreSheet(opts: {
           <div class="v2-sheet-title">${esc(tr("更多", "More"))}</div>
           <button id="ios-more-done-btn" class="v2-sheet-btn right" type="button">${esc(tr("完成", "Done"))}</button>
         </div>
-        <div class="orca-more-hint">${esc(tr("拖动以调整顺序。", "Drag to reorder."))}</div>
+        <div class="orca-more-hint">${esc(tr("拖动以调整顺序。", "Drag to reorder tabs."))}</div>
         <div class="v2-sheet-scroll ios-sheet-scroll" id="ios-more-scroll">
-          <div class="ios-section" style="margin-top:2px">
+          <div class="ios-section orca-more-primary-sec">
             <div class="ios-group orca-more-group" id="ios-more-primary" data-drop-zone="primary">
               ${primary.map((id, idx) => renderRow(id, "primary", idx)).join("")}
             </div>
@@ -140,6 +141,7 @@ export function renderIosMoreSheet(opts: {
             <div class="ios-section-header"><span>${esc(tr("在“更多”中", 'In "More"'))}</span></div>
             <div class="ios-group orca-more-group" id="ios-more-overflow" data-drop-zone="overflow">
               ${overflow.map((id, idx) => renderRow(id, "overflow", idx)).join("")}
+              <div class="ios-drag-empty-hint ${overflow.length > 0 ? "is-hidden" : ""}">${esc(tr("全部入口已固定到底部导航栏", "All sections are pinned to the tab bar"))}</div>
             </div>
           </div>
         </div>
@@ -171,7 +173,7 @@ export function renderIosPromotedRootTab(opts: {
             <div class="ios-group">
               ${
                 notes.length === 0
-                  ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-title" style="color:var(--ios-label-secondary)">${esc(tr("暂无笔记", "No notes yet"))}</div><div class="ios-row-sub">${esc(tr("点击右上角 + 或在对话中「记入笔记」", "Tap + or save excerpts from any chat"))}</div></div></div>`
+                  ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-title ios-muted-title">${esc(tr("暂无笔记", "No notes yet"))}</div><div class="ios-row-sub">${esc(tr("点击右上角 + 或在对话中「记入笔记」", "Tap + or save excerpts from any chat"))}</div></div></div>`
                   : notes
                       .slice(0, 40)
                       .map(
@@ -190,7 +192,7 @@ export function renderIosPromotedRootTab(opts: {
             </div>
           </div>
           <div class="ios-section">
-            <button id="ios-promoted-open-notes-modal" class="ios-btn-secondary" type="button" style="width:100%">${esc(tr("打开完整笔记本", "Open Full Notebook"))}</button>
+            <button id="ios-promoted-open-notes-modal" class="ios-btn-secondary ios-full-btn" type="button">${esc(tr("打开完整笔记本", "Open Full Notebook"))}</button>
           </div>
         </div>
       </div>
@@ -211,7 +213,7 @@ export function renderIosPromotedRootTab(opts: {
             <div class="ios-group">
               ${
                 templates.length === 0
-                  ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-title" style="color:var(--ios-label-secondary)">${esc(tr("暂无模板", "No templates yet"))}</div><div class="ios-row-sub">${esc(tr("在聊天框输入 / 可快速调用", "Type / in chat to insert templates"))}</div></div></div>`
+                  ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-title ios-muted-title">${esc(tr("暂无模板", "No templates yet"))}</div><div class="ios-row-sub">${esc(tr("在聊天框输入 / 可快速调用", "Type / in chat to insert templates"))}</div></div></div>`
                   : templates
                       .map(
                         (tpl) => `
@@ -252,7 +254,7 @@ export function renderIosPromotedRootTab(opts: {
             <div class="ios-group">
               ${
                 entries.length === 0
-                  ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-title" style="color:var(--ios-label-secondary)">${esc(tr("暂无账号", "No accounts yet"))}</div></div></div>`
+                  ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-title ios-muted-title">${esc(tr("暂无账号", "No accounts yet"))}</div></div></div>`
                   : entries
                       .map(
                         ([name, count]) => `
@@ -286,7 +288,7 @@ export function renderIosPromotedRootTab(opts: {
           <div class="ios-group">
             ${
               pools.length === 0
-                ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-title" style="color:var(--ios-label-secondary)">${esc(tr("尚未创建代理池", "No proxy pools yet"))}</div><div class="ios-row-sub">${esc(tr("点击右上角「管理」添加节点或订阅", "Tap Manage to add nodes or subscriptions"))}</div></div></div>`
+                ? `<div class="ios-row static no-icon"><div class="ios-row-body"><div class="ios-row-title ios-muted-title">${esc(tr("尚未创建代理池", "No proxy pools yet"))}</div><div class="ios-row-sub">${esc(tr("点击右上角「管理」添加节点或订阅", "Tap Manage to add nodes or subscriptions"))}</div></div></div>`
                 : pools
                     .map((pool) => {
                       const nCount = pool.proxies.length + (pool.subscriptionNodes?.length ?? 0);
@@ -375,15 +377,20 @@ export function renderIosAccountProfilePage(opts: {
       ? Math.max(0, Math.min(100, Math.round(acc.quotaDetail.planUsedPercent)))
       : null;
   const usedPct = detailUsedPct ?? numericPct;
-  const barColor = isLoggedOut
-    ? "var(--ios-red)"
+  const barToneCls = isLoggedOut
+    ? "tone-err is-muted"
     : usedPct === null
-      ? "var(--ios-label-tertiary)"
+      ? "tone-muted"
       : usedPct >= 85
-        ? "var(--ios-red)"
+        ? "tone-err"
         : usedPct >= 60
-          ? "var(--ios-orange)"
-          : "var(--ios-tint)";
+          ? "tone-warn"
+          : "tone-tint";
+  const cookieToneCls = isLoggedOut || expiryTone === "critical"
+    ? "ios-status-err"
+    : expiryTone === "warn"
+      ? "ios-status-warn"
+      : "";
   const quotaHeadline = isLoggedOut
     ? tr("不可用", "Unavailable")
     : usedPct === null
@@ -408,11 +415,6 @@ export function renderIosAccountProfilePage(opts: {
         : pool
           ? tr("自动分配节点", "Auto node")
           : tr("直连 / 未指定", "Direct / unset");
-  const cookieColor = isLoggedOut
-    ? "var(--ios-red)"
-    : expiryTone === "critical"
-      ? "var(--ios-orange)"
-      : "var(--ios-label-secondary)";
   const safeAvatar = isSafeDisplayUrl(acc.avatarUrl) ? acc.avatarUrl! : "";
 
   return `
@@ -425,7 +427,7 @@ export function renderIosAccountProfilePage(opts: {
         rightHtml: `<button id="ios-profile-edit-btn" class="ios-nav-btn" type="button" data-profile-provider="${esc(acc.providerId)}" data-profile-uuid="${esc(acc.uuid)}">${esc(tr("编辑", "Edit"))}</button>`,
         inlineFixed: true,
       })}
-      <div class="ios-scroll" style="padding-top:12px">
+      <div class="ios-scroll ios-ms-scroll">
         <div class="ios-section">
           <div class="ios-group">
             <div class="profile-hero ${personalized ? "personalized" : ""}">
@@ -452,15 +454,15 @@ export function renderIosAccountProfilePage(opts: {
           <div class="ios-group">
             <div class="ios-row static no-icon">
               <div class="ios-row-body">
-                <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">
+                <div class="ios-profile-quota-head">
                   <span class="ios-row-title">${esc(acc.quotaDetail?.planLabel || tr("当前额度", "Quota"))}</span>
-                  <span class="tnum" style="font-size:calc(14.5px * min(var(--ios-font-scale, 1), 1.12));color:${isLoggedOut ? "var(--ios-red)" : "var(--ios-label-secondary)"};flex-shrink:0;white-space:nowrap">${esc(quotaHeadline)}</span>
+                  <span class="tnum ios-profile-quota-val ${isLoggedOut ? "ios-status-err" : ""}">${esc(quotaHeadline)}</span>
                 </div>
                 ${quotaSubtext ? `<div class="profile-quota-sub tnum">${esc(quotaSubtext)}</div>` : ""}
                 ${
                   usedPct !== null || isLoggedOut
-                    ? `<div class="ios-progress-track" style="margin-top:8px">
-                        <div class="ios-progress-fill" style="width:${isLoggedOut ? 100 : usedPct ?? 0}%;background:${barColor};opacity:${isLoggedOut ? 0.35 : 1}"></div>
+                    ? `<div class="ios-progress-track ios-ms-progress-track">
+                        <div class="ios-progress-fill ${barToneCls}" data-progress-pct="${isLoggedOut ? 100 : usedPct ?? 0}"></div>
                       </div>`
                     : ""
                 }
@@ -479,7 +481,7 @@ export function renderIosAccountProfilePage(opts: {
             <div class="ios-row static no-icon profile-kv-row">
               <span class="ios-row-title profile-kv-label">${esc(tr("登录状态", "Session"))}</span>
               <div class="profile-kv-value">
-                <span class="profile-detail-wrap tnum" style="color:${cookieColor}">${esc(isLoggedOut ? tr("登录态已失效，请重新登录", "Session expired, please sign in") : expiryFullText)}</span>
+                <span class="profile-detail-wrap tnum ${cookieToneCls}">${esc(isLoggedOut ? tr("登录态已失效，请重新登录", "Session expired, please sign in") : expiryFullText)}</span>
               </div>
             </div>
           </div>
@@ -500,7 +502,7 @@ export function renderIosAccountProfilePage(opts: {
                     <span class="ios-row-title profile-kv-label">${esc(tr("代理出口", "Proxy Exit"))}</span>
                     <div class="profile-kv-value">
                       <span class="profile-detail-wrap">${esc(pool ? pool.name : tr("默认网络", "Default network"))}</span>
-                      <span class="profile-detail-wrap" style="font-size:12.5px;color:var(--ios-label-tertiary)">${esc(nodeDisplay)}</span>
+                      <span class="profile-detail-wrap ios-profile-node-sub">${esc(nodeDisplay)}</span>
                     </div>
                     ${IOS_ICONS.chevron}
                   </button>`
@@ -539,9 +541,9 @@ export function renderIosAccountProfilePage(opts: {
                   </button>`
                 : ""
             }
-            <button id="ios-profile-remove-btn" class="ios-row" type="button" data-profile-provider="${esc(acc.providerId)}" data-profile-uuid="${esc(acc.uuid)}">
-              <span class="ios-row-icon mono" style="color:var(--ios-red) !important">${IOS_ICONS.trash}</span>
-              <span class="ios-row-body"><span class="ios-row-title" style="color:var(--ios-red)">${esc(tr("移除账号", "Remove Account"))}</span></span>
+            <button id="ios-profile-remove-btn" class="ios-row ios-row-danger" type="button" data-profile-provider="${esc(acc.providerId)}" data-profile-uuid="${esc(acc.uuid)}">
+              <span class="ios-row-icon mono">${IOS_ICONS.trash}</span>
+              <span class="ios-row-body"><span class="ios-row-title">${esc(tr("移除账号", "Remove Account"))}</span></span>
             </button>
           </div>
         </div>
@@ -567,6 +569,7 @@ export function renderIosMultiSelectPage(opts: {
   english: boolean;
   localizeProviderShort: (p: ProviderInfo) => string;
   computeAvatarText: (acc: AccountRecord) => string;
+  canSelectGroupAccount: (acc: AccountRecord) => boolean;
 }): string {
   const {
     state,
@@ -576,6 +579,7 @@ export function renderIosMultiSelectPage(opts: {
     english,
     localizeProviderShort,
     computeAvatarText,
+    canSelectGroupAccount,
   } = opts;
   const tr = (zh: string, en: string) => (english ? en : zh);
   const isBatch = page.mode === "batch";
@@ -588,12 +592,18 @@ export function renderIosMultiSelectPage(opts: {
 
   if (page.step === "config") {
     const selCount = page.selected.length;
-    const minReq = isBatch ? 1 : 2;
+    const minReq = 1;
     const canSubmit = selCount >= minReq && !page.batchSending;
     const previewMembers = page.selected.slice(0, 5).map((sel) => {
       if (sel.providerId === "api" || sel.providerId === "cli") {
         const ext = (state.externalAgents ?? []).find((e) => e.id === sel.uuid);
         return (ext?.name || "A").slice(0, 1).toUpperCase();
+      }
+      if (sel.providerId === "cue" && sel.uuid.includes("#")) {
+        const [accUuid, roleUid] = sel.uuid.split("#", 2);
+        const parentAcc = state.accounts.find((a) => a.providerId === "cue" && a.uuid === accUuid);
+        const role = parentAcc?.cueAgents?.find((r) => r.agentUid === roleUid);
+        if (role?.name) return role.name.slice(0, 1).toUpperCase();
       }
       const acc = state.accounts.find((a) => a.providerId === sel.providerId && a.uuid === sel.uuid);
       return acc ? computeAvatarText(acc) : sel.providerId.slice(0, 1).toUpperCase();
@@ -613,13 +623,13 @@ export function renderIosMultiSelectPage(opts: {
               <button id="ios-ms-commit-btn" class="ios-nav-pill-btn tnum" type="button" ${canSubmit ? "" : "disabled"}>${page.batchSending ? esc(tr("发送中…", "Sending…")) : esc(tr(`发送 (${selCount})`, `Send (${selCount})`))}</button>
             </div>
           </div>
-          <div class="ios-scroll" data-ios-dismiss-kb="1" style="padding-top:12px">
+          <div class="ios-scroll ios-ms-scroll" data-ios-dismiss-kb="1">
             <div class="ios-section">
               <div class="ios-section-header"><span>${esc(tr(`已选目标（${selCount} 个已登录账号）`, `${selCount} selected accounts`))}</span></div>
               <div class="ios-group">
                 <button id="ios-ms-reopen-pick-btn" class="ios-row no-icon" type="button" ${page.batchSending ? "disabled" : ""}>
                   <div class="cg-preview-avatars">${previewMembers.map((t) => `<span class="cg-mini-av">${esc(t)}</span>`).join("")}</div>
-                  <div class="ios-row-body" style="margin-left:8px">
+                  <div class="ios-row-body ios-ms-preview-body">
                     <div class="ios-row-title">${esc(tr(`${selCount} 个已登录账号`, `${selCount} signed-in accounts`))}</div>
                     <div class="ios-row-sub">${esc(tr("返回可调整接收账号", "Go back to adjust recipients"))}</div>
                   </div>
@@ -637,18 +647,18 @@ export function renderIosMultiSelectPage(opts: {
               prog
                 ? `<div class="ios-section">
                     <div class="ios-section-header"><span>${esc(tr("发送进度", "Progress"))}</span></div>
-                    <div class="ios-group" style="padding:14px 16px">
-                      <div class="tnum" style="font-size:14px;color:var(--ios-label-primary)">${
+                    <div class="ios-group ios-ms-progress-card">
+                      <div class="tnum ios-ms-progress-text">${
                         page.batchSending
                           ? esc(tr(`正在发送 ${prog.done}/${prog.total}（成功 ${prog.succeeded}，失败 ${prog.failed}）`, `Sending ${prog.done}/${prog.total} (${prog.succeeded} ok, ${prog.failed} failed)`))
                           : esc(tr(`已完成：成功 ${prog.succeeded} 个，失败 ${prog.failed} 个`, `Done: ${prog.succeeded} ok, ${prog.failed} failed`))
                       }</div>
-                      <div class="ios-progress-track" style="margin-top:8px">
-                        <div class="ios-progress-fill" style="width:${Math.round((prog.done / Math.max(1, prog.total)) * 100)}%"></div>
+                      <div class="ios-progress-track ios-ms-progress-track">
+                        <div class="ios-progress-fill" data-progress-pct="${Math.round((prog.done / Math.max(1, prog.total)) * 100)}"></div>
                       </div>
                       ${
                         prog.errors.length > 0
-                          ? `<div class="update-error-box" style="margin-top:10px;white-space:pre-wrap">${esc(prog.errors.join("\n"))}</div>`
+                          ? `<div class="update-error-box ios-ms-error-pre">${esc(prog.errors.join("\n"))}</div>`
                           : ""
                       }
                     </div>
@@ -677,13 +687,14 @@ export function renderIosMultiSelectPage(opts: {
             <button id="ios-ms-commit-btn" class="ios-nav-pill-btn tnum" type="button" ${canSubmit ? "" : "disabled"}>${esc(tr(`完成 (${selCount})`, `Create (${selCount})`))}</button>
           </div>
         </div>
-        <div class="ios-scroll" data-ios-dismiss-kb="1" style="padding-top:12px">
+        <div class="ios-scroll ios-ms-scroll" data-ios-dismiss-kb="1">
+          ${page.error ? `<div class="ios-section"><div class="update-error-box" role="alert">${esc(page.error)}</div></div>` : ""}
           <div class="ios-section">
             <div class="ios-section-header"><span>${esc(tr(`已选成员（${selCount} 位）`, `${selCount} selected members`))}</span></div>
             <div class="ios-group">
               <button id="ios-ms-reopen-pick-btn" class="ios-row no-icon" type="button">
                 <div class="cg-preview-avatars">${previewMembers.map((t) => `<span class="cg-mini-av">${esc(t)}</span>`).join("")}</div>
-                <div class="ios-row-body" style="margin-left:8px">
+                <div class="ios-row-body ios-ms-preview-body">
                   <div class="ios-row-title">${esc(tr(`${selCount} 位成员`, `${selCount} members`))}</div>
                   <div class="ios-row-sub">${esc(tr("返回可增减成员", "Go back to adjust members"))}</div>
                 </div>
@@ -694,7 +705,7 @@ export function renderIosMultiSelectPage(opts: {
           <div class="ios-section">
             <div class="ios-section-header"><span>${esc(tr("群名称", "Group Name"))}</span></div>
             <div class="ios-group ios-ms-input-card">
-              <input id="ios-ms-group-name" class="modal-input ios-ms-borderless-field" type="text" value="${esc(page.groupName)}" placeholder="${esc(tr("选填，留空自动命名", "Optional, auto-named if empty"))}" />
+              <input id="ios-ms-group-name" class="modal-input ios-ms-borderless-field" type="text" maxlength="32" value="${esc(page.groupName)}" placeholder="${esc(tr("选填，留空自动命名", "Optional, auto-named if empty"))}" />
             </div>
           </div>
           <div class="ios-section">
@@ -708,7 +719,7 @@ export function renderIosMultiSelectPage(opts: {
                         <div class="ios-row-title">${esc(w.title)}</div>
                         <div class="ios-row-sub">${esc(w.sub)}</div>
                       </div>
-                      ${page.workflowMode === w.id ? `<span style="color:var(--ios-tint);display:inline-flex;width:18px;height:18px">${IOS_ICONS.check}</span>` : ""}
+                      ${page.workflowMode === w.id ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
                     </button>
                   `
                 )
@@ -727,7 +738,7 @@ export function renderIosMultiSelectPage(opts: {
 
   for (const acc of state.accounts) {
     if (isBatch && !broadcastProviders.includes(acc.providerId)) continue;
-    if (acc.authState !== "authenticated") {
+    if (isBatch ? acc.authState !== "authenticated" : !canSelectGroupAccount(acc)) {
       skippedLoggedOut += 1;
       continue;
     }
@@ -752,6 +763,15 @@ export function renderIosMultiSelectPage(opts: {
       avatarText: computeAvatarText(acc),
       avatarUrl: isSafeDisplayUrl(acc.avatarUrl) ? acc.avatarUrl : null,
     });
+    if (!isBatch && acc.providerId === "cue") {
+      for (const role of acc.cueAgents ?? []) {
+        list.push({
+          providerId: "cue", uuid: `${acc.uuid}#${role.agentUid}`,
+          title: role.name, sub: acc.alias,
+          avatarText: role.name.slice(0, 1).toUpperCase(), avatarUrl: null,
+        });
+      }
+    }
     sections.set(provName, list);
   }
 
@@ -775,7 +795,7 @@ export function renderIosMultiSelectPage(opts: {
   }
 
   const selCount = page.selected.length;
-  const minReq = isBatch ? 1 : 2;
+  const minReq = 1;
   const canNext = selCount >= minReq;
   const chipLabels = [
     { id: "__all__", label: tr("全部分组", "All") },
@@ -796,8 +816,9 @@ export function renderIosMultiSelectPage(opts: {
         </div>
       </div>
 
-      <div class="ios-scroll" data-ios-dismiss-kb="1" style="padding-top:8px">
-        <div class="ios-search-wrap" style="padding-bottom:6px">
+      <div class="ios-scroll ios-ms-pick-scroll" data-ios-dismiss-kb="1">
+        ${page.error ? `<div class="ios-section"><div class="update-error-box" role="alert">${esc(page.error)}</div></div>` : ""}
+        <div class="ios-search-wrap ios-ms-search-wrap">
           <div class="ios-search-box">
             ${IOS_ICONS.search}
             <input id="ios-ms-search" type="search" placeholder="${esc(tr("搜索已登录账号、平台或分组", "Search signed-in accounts"))}" value="${esc(page.search)}" />
@@ -817,7 +838,7 @@ export function renderIosMultiSelectPage(opts: {
         }
         ${
           sections.size === 0
-            ? `<div class="ios-section"><div class="ios-group"><div class="ios-row static no-icon"><div class="ios-row-body" style="text-align:center;padding:18px 0"><div class="ios-row-title" style="color:var(--ios-label-secondary)">${esc(tr("暂无可选已登录账号", "No matching signed-in accounts"))}</div></div></div></div></div>`
+            ? `<div class="ios-section"><div class="ios-group"><div class="ios-row static no-icon"><div class="ios-row-body ios-ms-empty-body"><div class="ios-row-title ios-ms-empty-title">${esc(tr("暂无可选已登录账号", "No matching signed-in accounts"))}</div><div class="ios-row-sub ios-ms-empty-sub">${esc(q ? tr("换个关键词试试", "Try a different search") : tr("请先前往「联系人」添加并登录账号", "Add and sign in to an account in Contacts first"))}</div></div></div></div></div>`
             : [...sections.entries()]
                 .map(
                   ([secTitle, list]) => `
@@ -847,8 +868,8 @@ export function renderIosMultiSelectPage(opts: {
         }
         ${
           skippedLoggedOut > 0
-            ? `<div class="ios-section-footer" style="padding:4px 20px 24px">${esc(tr(`已隐藏 ${skippedLoggedOut} 个未登录账号，登录后即可选择。`, `${skippedLoggedOut} signed-out accounts hidden.`))}</div>`
-            : `<div style="height:20px"></div>`
+            ? `<div class="ios-section-footer ios-ms-footer">${esc(tr(`已隐藏 ${skippedLoggedOut} 个未登录账号，登录后即可选择。`, `${skippedLoggedOut} signed-out accounts hidden.`))}</div>`
+            : `<div class="ios-ms-spacer"></div>`
         }
       </div>
     </div>
@@ -947,7 +968,7 @@ export function renderIosChatSettingsPage(opts: {
         backId: "ios-chat-settings-back-btn",
         inlineFixed: true,
       })}
-      <div class="ios-scroll" style="padding-top:12px">
+      <div class="ios-scroll ios-ms-scroll">
         ${
           !isGroup && acc
             ? `<div class="ios-section">
@@ -1021,8 +1042,8 @@ export function renderIosChatSettingsPage(opts: {
 
         <div class="ios-section">
           <div class="ios-group">
-            <button id="ios-cs-clear-btn" class="ios-row no-icon" type="button" ${messages.length === 0 ? "disabled style='opacity:0.4'" : ""}>
-              <div class="ios-row-body"><div class="ios-row-title" style="color:var(--ios-red)">${esc(isGroup ? tr("清空群聊记录", "Clear Group Messages") : tr("清空聊天记录", "Clear Messages"))}</div></div>
+            <button id="ios-cs-clear-btn" class="ios-row no-icon ios-row-danger" type="button" ${messages.length === 0 ? "disabled" : ""}>
+              <div class="ios-row-body"><div class="ios-row-title">${esc(isGroup ? tr("清空群聊记录", "Clear Group Messages") : tr("清空聊天记录", "Clear Messages"))}</div></div>
               <span class="ios-row-detail tnum">${messages.length}</span>
             </button>
           </div>
@@ -1060,8 +1081,8 @@ export function renderIosChatMediaPage(opts: {
         backId: "ios-chat-media-back-btn",
         inlineFixed: true,
       })}
-      <div class="ios-scroll" style="padding-top:10px">
-        <div style="padding:0 16px 14px">
+      <div class="ios-scroll ios-ms-pick-scroll">
+        <div class="ios-media-seg-wrap">
           <div class="ios-segmented">
             <button class="${tab === "images" ? "active" : ""}" type="button" data-ios-cm-tab="images">${esc(tr(`图片（${images.length}）`, `Images (${images.length})`))}</button>
             <button class="${tab === "files" ? "active" : ""}" type="button" data-ios-cm-tab="files">${esc(tr(`文件（${files.length}）`, `Files (${files.length})`))}</button>
@@ -1082,7 +1103,7 @@ export function renderIosChatMediaPage(opts: {
                     )
                     .join("")}
                 </div>`
-              : `<div class="ios-section"><div class="ios-group"><div class="ios-row static no-icon"><div class="ios-row-body" style="text-align:center;padding:18px 0"><div class="ios-row-title" style="color:var(--ios-label-secondary)">${esc(tr("当前会话暂无图片", "No images in this chat"))}</div><div class="ios-row-sub">${esc(tr("通过聊天输入框旁「+」发送图片后将自动汇总于此", "Images sent from this chat will appear here"))}</div></div></div></div></div>`
+              : `<div class="ios-section"><div class="ios-group"><div class="ios-row static no-icon"><div class="ios-row-body ios-ms-empty-body"><div class="ios-row-title ios-ms-empty-title">${esc(tr("当前会话暂无图片", "No images in this chat"))}</div><div class="ios-row-sub ios-ms-empty-sub">${esc(tr("通过聊天输入框旁「+」发送图片后将自动汇总于此", "Images sent from this chat will appear here"))}</div></div></div></div></div>`
             : files.length > 0
               ? `<div class="ios-section">
                   <div class="ios-group">
@@ -1103,7 +1124,7 @@ export function renderIosChatMediaPage(opts: {
                       .join("")}
                   </div>
                 </div>`
-              : `<div class="ios-section"><div class="ios-group"><div class="ios-row static no-icon"><div class="ios-row-body" style="text-align:center;padding:18px 0"><div class="ios-row-title" style="color:var(--ios-label-secondary)">${esc(tr("当前会话暂无文件", "No files in this chat"))}</div><div class="ios-row-sub">${esc(tr("通过聊天输入框旁「+」发送文件后将自动汇总于此", "Files sent from this chat will appear here"))}</div></div></div></div></div>`
+              : `<div class="ios-section"><div class="ios-group"><div class="ios-row static no-icon"><div class="ios-row-body ios-ms-empty-body"><div class="ios-row-title ios-ms-empty-title">${esc(tr("当前会话暂无文件", "No files in this chat"))}</div><div class="ios-row-sub ios-ms-empty-sub">${esc(tr("通过聊天输入框旁「+」发送文件后将自动汇总于此", "Files sent from this chat will appear here"))}</div></div></div></div></div>`
         }
       </div>
     </div>

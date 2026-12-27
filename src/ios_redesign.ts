@@ -6,11 +6,76 @@ export function isIosPlatform(platform: string | undefined): boolean {
 }
 
 export const IOS_FONT_PRESETS = [
+  { id: "compact", labelKey: "紧凑", pct: 92, scale: 0.92 },
   { id: "standard", labelKey: "标准", pct: 100, scale: 1 },
-  { id: "large", labelKey: "大号", pct: 115, scale: 1.15 },
+  { id: "large", labelKey: "较大", pct: 115, scale: 1.15 },
   { id: "xlarge", labelKey: "特大", pct: 130, scale: 1.3 },
-  { id: "ax", labelKey: "辅助大字", pct: 148, scale: 1.48 },
+  { id: "ax", labelKey: "无障碍", pct: 148, scale: 1.48 },
 ] as const;
+
+export const IOS_ACCENT_PRESETS = [
+  { color: "#007AFF", labelZh: "系统蓝", labelEn: "Blue", cls: "ios-sw-blue" },
+  { color: "#5856D6", labelZh: "靛紫", labelEn: "Indigo", cls: "ios-sw-indigo" },
+  { color: "#0D9488", labelZh: "青碧", labelEn: "Teal", cls: "ios-sw-teal" },
+  { color: "#34C759", labelZh: "森绿", labelEn: "Green", cls: "ios-sw-green" },
+  { color: "#FF9500", labelZh: "琥珀", labelEn: "Orange", cls: "ios-sw-orange" },
+  { color: "#FF2D55", labelZh: "玫红", labelEn: "Pink", cls: "ios-sw-pink" },
+] as const;
+
+export interface IosTimezonePreset {
+  labelZh: string;
+  labelEn: string;
+  shortZh: string;
+  shortEn: string;
+  offset: string;
+  val: string;
+}
+
+export const IOS_TIMEZONE_PRESETS: readonly IosTimezonePreset[] = [
+  { labelZh: "美西 · 洛杉矶", labelEn: "US West · Los Angeles", shortZh: "美西", shortEn: "US West", offset: "UTC-8", val: "America/Los_Angeles" },
+  { labelZh: "美东 · 纽约", labelEn: "US East · New York", shortZh: "美东", shortEn: "US East", offset: "UTC-5", val: "America/New_York" },
+  { labelZh: "英国 · 伦敦", labelEn: "UK · London", shortZh: "伦敦", shortEn: "London", offset: "UTC+0", val: "Europe/London" },
+  { labelZh: "德国 · 法兰克福", labelEn: "Germany · Frankfurt", shortZh: "法兰克福", shortEn: "Frankfurt", offset: "UTC+1", val: "Europe/Berlin" },
+  { labelZh: "新加坡", labelEn: "Singapore", shortZh: "新加坡", shortEn: "Singapore", offset: "UTC+8", val: "Asia/Singapore" },
+  { labelZh: "中国 · 香港", labelEn: "Hong Kong", shortZh: "香港", shortEn: "Hong Kong", offset: "UTC+8", val: "Asia/Hong_Kong" },
+  { labelZh: "中国 · 上海", labelEn: "China · Shanghai", shortZh: "上海", shortEn: "Shanghai", offset: "UTC+8", val: "Asia/Shanghai" },
+  { labelZh: "中国 · 台北", labelEn: "Taipei", shortZh: "台北", shortEn: "Taipei", offset: "UTC+8", val: "Asia/Taipei" },
+  { labelZh: "日本 · 东京", labelEn: "Japan · Tokyo", shortZh: "东京", shortEn: "Tokyo", offset: "UTC+9", val: "Asia/Tokyo" },
+  { labelZh: "韩国 · 首尔", labelEn: "Korea · Seoul", shortZh: "首尔", shortEn: "Seoul", offset: "UTC+9", val: "Asia/Seoul" },
+  { labelZh: "澳大利亚 · 悉尼", labelEn: "Australia · Sydney", shortZh: "悉尼", shortEn: "Sydney", offset: "UTC+10", val: "Australia/Sydney" },
+  { labelZh: "协调世界时", labelEn: "UTC", shortZh: "UTC", shortEn: "UTC", offset: "UTC+0", val: "UTC" },
+];
+
+export function inferIosNodeRegion(nodeName: string, english = false): string {
+  const s = (nodeName || "").toLowerCase();
+  if (/美国|美西|美东|洛杉矶|纽约|硅谷|圣何塞|西雅图|us|usa|america|lax|sjc|nyc|sea/.test(s)) {
+    return english ? "United States" : "美国";
+  }
+  if (/日本|东京|大阪|jp|japan|tokyo|tyo|osa/.test(s)) return english ? "Japan" : "日本";
+  if (/新加坡|狮城|sg|singapore|sin/.test(s)) return english ? "Singapore" : "新加坡";
+  if (/香港|hk|hong\s*kong|hkg/.test(s)) return english ? "Hong Kong" : "香港";
+  if (/台湾|台北|tw|taiwan|tpe/.test(s)) return english ? "Taiwan" : "台湾";
+  if (/韩国|首尔|kr|korea|seoul|icn/.test(s)) return english ? "Korea" : "韩国";
+  if (/英国|伦敦|uk|gb|london|lon/.test(s)) return english ? "United Kingdom" : "英国";
+  if (/德国|法兰克福|欧洲|de|germany|frankfurt|fra|eu/.test(s)) return english ? "Europe" : "欧洲";
+  if (/澳洲|澳大利亚|悉尼|au|australia|sydney|syd/.test(s)) return english ? "Australia" : "澳洲";
+  return english ? "Other Regions" : "其他地区";
+}
+
+export function inferIosNodeTimezone(nodeName: string): string | null {
+  const s = (nodeName || "").toLowerCase();
+  if (/美东|纽约|华盛顿|nyc|new\s*york|iad|ewr/.test(s)) return "America/New_York";
+  if (/美国|美西|洛杉矶|硅谷|圣何塞|西雅图|us|usa|lax|sjc|sea/.test(s)) return "America/Los_Angeles";
+  if (/日本|东京|大阪|jp|tokyo|tyo|osa/.test(s)) return "Asia/Tokyo";
+  if (/新加坡|狮城|sg|singapore|sin/.test(s)) return "Asia/Singapore";
+  if (/香港|hk|hong\s*kong|hkg/.test(s)) return "Asia/Hong_Kong";
+  if (/台湾|台北|tw|taiwan|tpe/.test(s)) return "Asia/Taipei";
+  if (/韩国|首尔|kr|seoul|icn/.test(s)) return "Asia/Seoul";
+  if (/英国|伦敦|uk|gb|london|lon/.test(s)) return "Europe/London";
+  if (/德国|法兰克福|de|frankfurt|fra/.test(s)) return "Europe/Berlin";
+  if (/澳洲|悉尼|au|sydney|syd/.test(s)) return "Australia/Sydney";
+  return null;
+}
 
 export function iosFontScaleFromZoom(zoomPercent: number): number {
   const clamped = Math.max(80, Math.min(150, Number.isFinite(zoomPercent) ? zoomPercent : 100));
@@ -70,7 +135,7 @@ export const IOS_ICONS = {
   globePlus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a13 13 0 0 1 3 9 13 13 0 0 1-3 9 13 13 0 0 1-3-9 13 13 0 0 1 3-9z"/></svg>`,
   close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
   photo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-4.8-4.8a1.5 1.5 0 0 0-2.1 0L6 19.2"/></svg>`,
-  grip6: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="5" y1="8" x2="19" y2="8"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="5" y1="16" x2="19" y2="16"/></svg>`,
+  grip6: `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.25"/><circle cx="10.5" cy="3.5" r="1.25"/><circle cx="5.5" cy="8" r="1.25"/><circle cx="10.5" cy="8" r="1.25"/><circle cx="5.5" cy="12.5" r="1.25"/><circle cx="10.5" cy="12.5" r="1.25"/></svg>`,
   lock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
   ellipsis: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`,
   send: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg>`,
@@ -127,6 +192,8 @@ export const IOS_DEFAULT_OVERFLOW_TABS: readonly IosRootTabId[] = [
 const IOS_PRIMARY_TABS_KEY = "maam.ios.tabBarPrimary.v1";
 const IOS_OVERFLOW_TABS_KEY = "maam.ios.moreOverflowOrder.v1";
 const IOS_PERSONALIZED_PROFILE_KEY = "maam.ios.personalizedContactProfile.v1";
+const IOS_QUOTA_DISPLAY_MODE_KEY = "maam.ios.quotaDisplayMode.v1";
+const IOS_HIDDEN_PROVIDERS_KEY = "maam.ios.hiddenProviders.v1";
 
 export function getIosTabMeta(id: string): IosTabPageMeta {
   return IOS_ALL_TAB_PAGES.find((t) => t.id === id) ?? IOS_ALL_TAB_PAGES[0];
@@ -272,6 +339,479 @@ export function saveIosPersonalizedProfile(enabled: boolean): void {
   } catch {
     // ignore storage errors
   }
+}
+
+export type IosQuotaDisplayMode = "used" | "remaining";
+
+export function loadIosQuotaDisplayMode(): IosQuotaDisplayMode {
+  try {
+    return localStorage.getItem(IOS_QUOTA_DISPLAY_MODE_KEY) === "used" ? "used" : "remaining";
+  } catch {
+    return "remaining";
+  }
+}
+
+export function saveIosQuotaDisplayMode(mode: IosQuotaDisplayMode): void {
+  try {
+    localStorage.setItem(IOS_QUOTA_DISPLAY_MODE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadIosHiddenProviders(): string[] | null {
+  try {
+    const raw = localStorage.getItem(IOS_HIDDEN_PROVIDERS_KEY);
+    if (raw === null) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
+  } catch {
+    return null;
+  }
+}
+
+export function saveIosHiddenProviders(ids: readonly string[]): void {
+  try {
+    localStorage.setItem(IOS_HIDDEN_PROVIDERS_KEY, JSON.stringify(Array.from(new Set(ids))));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let activePlatformDragCleanup: (() => void) | null = null;
+
+interface SmoothTwoGroupDragOpts {
+  zoneA: HTMLElement;
+  zoneB: HTMLElement;
+  scrollEl: HTMLElement | null;
+  rowSelector: string;
+  handleSelector: string;
+  getRowId: (row: HTMLElement) => string | undefined;
+  canDragRow?: (row: HTMLElement) => boolean;
+  minZoneACount?: number;
+  minZoneAPredicate?: (row: HTMLElement) => boolean;
+  maxZoneACount?: number;
+  lockedZoneATopCount?: number;
+  onLiveReorder?: (zoneAIds: string[], zoneBIds: string[]) => void;
+  onCommit: (zoneAIds: string[], zoneBIds: string[]) => void;
+}
+
+const IOS_DRAG_SPRING_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+function dragRubberband(delta: number, maxRange = 20, factor = 0.32): number {
+  return (delta * maxRange * factor) / (maxRange + factor * Math.abs(delta));
+}
+
+function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
+  const {
+    zoneA,
+    zoneB,
+    scrollEl,
+    rowSelector,
+    handleSelector,
+    getRowId,
+    canDragRow = () => true,
+    minZoneACount = 1,
+    minZoneAPredicate = () => true,
+    maxZoneACount = Number.POSITIVE_INFINITY,
+    lockedZoneATopCount = 0,
+    onLiveReorder,
+    onCommit,
+  } = opts;
+
+  const targetHeights = new WeakMap<HTMLElement, number>();
+  const listeners: Array<() => void> = [];
+  let activeSessionCleanup: (() => void) | null = null;
+
+  const isReducedMotion = () =>
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const getRows = (zone: HTMLElement): HTMLElement[] =>
+    Array.from(zone.querySelectorAll<HTMLElement>(`:scope > ${rowSelector}`));
+
+  const getIds = (zone: HTMLElement): string[] =>
+    getRows(zone)
+      .map((r) => getRowId(r))
+      .filter((id): id is string => Boolean(id));
+
+  const cancelRunningAnims = (el: HTMLElement) => {
+    if (typeof el.getAnimations !== "function") return;
+    for (const anim of el.getAnimations()) {
+      if (anim.id === "ios-drag-flip" || anim.id === "ios-drag-height") {
+        anim.cancel();
+      }
+    }
+  };
+
+  const updateEmptyHints = () => {
+    for (const zone of [zoneA, zoneB]) {
+      const hint = zone.querySelector<HTMLElement>(":scope > .ios-drag-empty-hint");
+      if (hint) {
+        hint.classList.toggle("is-hidden", getRows(zone).length > 0);
+      }
+    }
+  };
+
+  const flipAcrossZones = (placeholderEl: HTMLElement, mutateDom: () => void) => {
+    const dur = isReducedMotion() ? 0 : 275;
+    const allRows = [...getRows(zoneA), ...getRows(zoneB)];
+    const prevRowRects = new Map<HTMLElement, DOMRect>();
+    for (const r of allRows) {
+      prevRowRects.set(r, r.getBoundingClientRect());
+    }
+    const prevRectA = zoneA.getBoundingClientRect();
+    const prevRectB = zoneB.getBoundingClientRect();
+
+    // Cancel running animations only AFTER reading live presentation coordinates
+    cancelRunningAnims(zoneA);
+    cancelRunningAnims(zoneB);
+    for (const r of allRows) cancelRunningAnims(r);
+
+    mutateDom();
+    updateEmptyHints();
+
+    const nextRectA = zoneA.getBoundingClientRect();
+    const nextRectB = zoneB.getBoundingClientRect();
+    targetHeights.set(zoneA, nextRectA.height);
+    targetHeights.set(zoneB, nextRectB.height);
+
+    if (dur <= 0) return;
+
+    if (Math.abs(prevRectA.height - nextRectA.height) > 0.5 && typeof zoneA.animate === "function") {
+      const animA = zoneA.animate(
+        [{ height: `${prevRectA.height}px` }, { height: `${nextRectA.height}px` }],
+        { duration: dur, easing: IOS_DRAG_SPRING_EASE }
+      );
+      animA.id = "ios-drag-height";
+    }
+    if (Math.abs(prevRectB.height - nextRectB.height) > 0.5 && typeof zoneB.animate === "function") {
+      const animB = zoneB.animate(
+        [{ height: `${prevRectB.height}px` }, { height: `${nextRectB.height}px` }],
+        { duration: dur, easing: IOS_DRAG_SPRING_EASE }
+      );
+      animB.id = "ios-drag-height";
+    }
+
+    const updatedRows = [...getRows(zoneA), ...getRows(zoneB)];
+    for (const r of updatedRows) {
+      if (r === placeholderEl) continue;
+      const prev = prevRowRects.get(r);
+      if (!prev) continue;
+      const next = r.getBoundingClientRect();
+      const newZone = r.parentElement === zoneA ? zoneA : zoneB;
+      const prevZoneTopAtT0 = newZone === zoneA ? prevRectA.top : prevRectB.top;
+      const nextZoneTop = newZone === zoneA ? nextRectA.top : nextRectB.top;
+      const dy = prev.top - (prevZoneTopAtT0 + (next.top - nextZoneTop));
+      if (Math.abs(dy) > 0.5 && typeof r.animate === "function") {
+        const anim = r.animate(
+          [
+            { transform: `translate3d(0, ${dy}px, 0)` },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { duration: dur, easing: IOS_DRAG_SPRING_EASE }
+        );
+        anim.id = "ios-drag-flip";
+      }
+    }
+  };
+
+  const handles = [
+    ...Array.from(zoneA.querySelectorAll<HTMLElement>(handleSelector)),
+    ...Array.from(zoneB.querySelectorAll<HTMLElement>(handleSelector)),
+  ];
+
+  handles.forEach((handle) => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const rowEl = handle.closest<HTMLElement>(rowSelector);
+      if (!rowEl || !canDragRow(rowEl)) return;
+      const dragId = getRowId(rowEl);
+      if (!dragId) return;
+
+      // Interrupt any in-flight settle cleanly before starting a new drag
+      activeSessionCleanup?.();
+      activeSessionCleanup = null;
+
+      e.preventDefault();
+      e.stopPropagation();
+      const pointerId = e.pointerId;
+      try {
+        handle.setPointerCapture(pointerId);
+      } catch {}
+
+      const startRect = rowEl.getBoundingClientRect();
+      const startPointerX = e.clientX;
+      const startPointerY = e.clientY;
+      const grabOffsetY = startPointerY - startRect.top;
+      const initialIdsKey = `${getIds(zoneA).join(",")}|${getIds(zoneB).join(",")}`;
+
+      // Create lifted floating clone following the finger
+      const floating = rowEl.cloneNode(true) as HTMLElement;
+      floating.classList.remove("is-placeholder");
+      floating.classList.add("ios-drag-floating");
+      floating.style.width = `${startRect.width}px`;
+      floating.style.height = `${startRect.height}px`;
+      floating.style.left = `${startRect.left}px`;
+      floating.style.top = `${startRect.top}px`;
+      floating.style.transform = "translate3d(0px, 0px, 0)";
+      document.body.appendChild(floating);
+
+      // Turn original row into a clean empty pocket (no duplicate ghost, no blue box)
+      rowEl.classList.add("is-placeholder");
+      zoneA.classList.add("is-drag-active");
+      zoneB.classList.add("is-drag-active");
+
+      const liftRaf = requestAnimationFrame(() => {
+        floating.classList.add("is-lifted");
+      });
+
+      let curTranslateX = 0;
+      let curTranslateY = 0;
+      let lastClientY = startPointerY;
+      let rafAutoScroll = 0;
+      let settleTimer: number | null = null;
+      let finished = false;
+      let lastTargetKey = `${rowEl.parentElement === zoneA ? "A" : "B"}:${getRows(
+        rowEl.parentElement === zoneA ? zoneA : zoneB
+      ).indexOf(rowEl)}`;
+
+      const positionFloating = (clientX: number, clientY: number) => {
+        curTranslateX = dragRubberband(clientX - startPointerX, 20, 0.32);
+        curTranslateY = clientY - grabOffsetY - startRect.top;
+        floating.style.transform = `translate3d(${curTranslateX}px, ${curTranslateY}px, 0)`;
+      };
+
+      const evaluateDropPosition = (clientY: number) => {
+        const dragCenterY = clientY - grabOffsetY + startRect.height / 2;
+        const rectA = zoneA.getBoundingClientRect();
+        const rectB = zoneB.getBoundingClientRect();
+        const midBoundary = (rectA.bottom + rectB.top) / 2;
+
+        let targetZone: HTMLElement = dragCenterY <= midBoundary ? zoneA : zoneB;
+
+        if (targetZone === zoneB && rowEl.parentElement === zoneA) {
+          const remainingValidInA = getRows(zoneA).filter(
+            (r) => r !== rowEl && minZoneAPredicate(r)
+          );
+          if (minZoneAPredicate(rowEl) && remainingValidInA.length < minZoneACount) {
+            targetZone = zoneA;
+          }
+        }
+
+        const containerRect = targetZone.getBoundingClientRect();
+        const otherRows = getRows(targetZone).filter((r) => r !== rowEl);
+        let insertIdx = otherRows.length;
+        let accY = containerRect.top;
+        for (let i = 0; i < otherRows.length; i++) {
+          const rH = otherRows[i].offsetHeight || startRect.height;
+          if (dragCenterY < accY + rH / 2) {
+            insertIdx = i;
+            break;
+          }
+          accY += rH;
+        }
+        if (targetZone === zoneA && insertIdx < lockedZoneATopCount) {
+          insertIdx = lockedZoneATopCount;
+        }
+
+        const targetKey = `${targetZone === zoneA ? "A" : "B"}:${insertIdx}`;
+        if (targetKey === lastTargetKey) return;
+        lastTargetKey = targetKey;
+
+        flipAcrossZones(rowEl, () => {
+          const siblings = getRows(targetZone).filter((r) => r !== rowEl);
+          const beforeNode = siblings[insertIdx] ?? null;
+          if (beforeNode) {
+            targetZone.insertBefore(rowEl, beforeNode);
+          } else {
+            const hint = targetZone.querySelector<HTMLElement>(":scope > .ios-drag-empty-hint");
+            if (hint) targetZone.insertBefore(rowEl, hint);
+            else targetZone.appendChild(rowEl);
+          }
+
+          const aRowsNow = getRows(zoneA);
+          if (aRowsNow.length > maxZoneACount) {
+            const bumped = aRowsNow.filter((r) => r !== rowEl).pop();
+            if (bumped) {
+              const firstInB =
+                getRows(zoneB)[0] ??
+                zoneB.querySelector<HTMLElement>(":scope > .ios-drag-empty-hint");
+              if (firstInB) zoneB.insertBefore(bumped, firstInB);
+              else zoneB.appendChild(bumped);
+            }
+          }
+        });
+
+        onLiveReorder?.(getIds(zoneA), getIds(zoneB));
+      };
+
+      const autoScrollLoop = () => {
+        if (finished) return;
+        if (scrollEl) {
+          const sr = scrollEl.getBoundingClientRect();
+          const edge = 56;
+          let delta = 0;
+          if (lastClientY < sr.top + edge) {
+            delta = -Math.ceil(((sr.top + edge - lastClientY) / edge) * 9);
+          } else if (lastClientY > sr.bottom - edge) {
+            delta = Math.ceil(((lastClientY - (sr.bottom - edge)) / edge) * 9);
+          }
+          if (delta !== 0) {
+            const prevTop = scrollEl.scrollTop;
+            scrollEl.scrollTop += delta;
+            if (scrollEl.scrollTop !== prevTop) {
+              evaluateDropPosition(lastClientY);
+            }
+          }
+        }
+        rafAutoScroll = requestAnimationFrame(autoScrollLoop);
+      };
+      rafAutoScroll = requestAnimationFrame(autoScrollLoop);
+
+      const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId || finished) return;
+        ev.preventDefault();
+        lastClientY = ev.clientY;
+        positionFloating(ev.clientX, ev.clientY);
+        evaluateDropPosition(ev.clientY);
+      };
+
+      const teardownVisuals = (shouldCommit: boolean) => {
+        if (settleTimer !== null) {
+          window.clearTimeout(settleTimer);
+          settleTimer = null;
+        }
+        cancelAnimationFrame(liftRaf);
+        cancelAnimationFrame(rafAutoScroll);
+        floating.remove();
+        rowEl.classList.remove("is-placeholder");
+        zoneA.classList.remove("is-drag-active");
+        zoneB.classList.remove("is-drag-active");
+        if (shouldCommit) {
+          const nextA = getIds(zoneA);
+          const nextB = getIds(zoneB);
+          const nextIdsKey = `${nextA.join(",")}|${nextB.join(",")}`;
+          if (nextIdsKey !== initialIdsKey) {
+            onCommit(nextA, nextB);
+          }
+        }
+      };
+
+      const finish = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId || finished) return;
+        finished = true;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", finish);
+        cancelAnimationFrame(liftRaf);
+        cancelAnimationFrame(rafAutoScroll);
+        try {
+          if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+        } catch {}
+
+        const cancelled = ev.type === "pointercancel";
+        if (cancelled || isReducedMotion()) {
+          activeSessionCleanup = null;
+          teardownVisuals(!cancelled);
+          return;
+        }
+
+        // Compute exact final slot without snapping any running container height animation
+        const curHeightA = zoneA.getBoundingClientRect().height;
+        const targetHeightA = targetHeights.get(zoneA);
+        const remainingDeltaA =
+          typeof targetHeightA === "number" ? targetHeightA - curHeightA : 0;
+        const liveEndRect = rowEl.getBoundingClientRect();
+        const finalTop =
+          rowEl.parentElement === zoneB ? liveEndRect.top + remainingDeltaA : liveEndRect.top;
+        const finalDx = liveEndRect.left - startRect.left;
+        const finalDy = finalTop - startRect.top;
+
+        const parentZone = rowEl.parentElement === zoneA ? zoneA : zoneB;
+        const finalSiblings = getRows(parentZone);
+        const finalIdx = finalSiblings.indexOf(rowEl);
+        const isFirst = finalIdx === 0;
+        const isLast = finalIdx === finalSiblings.length - 1;
+        const targetRadius = `${isFirst ? 16 : 0}px ${isFirst ? 16 : 0}px ${isLast ? 16 : 0}px ${
+          isLast ? 16 : 0
+        }px`;
+
+        let settled = false;
+        const finalizeSettle = (commit: boolean) => {
+          if (settled) return;
+          settled = true;
+          activeSessionCleanup = null;
+          teardownVisuals(commit);
+        };
+
+        activeSessionCleanup = () => finalizeSettle(true);
+        settleTimer = window.setTimeout(() => finalizeSettle(true), 290);
+
+        floating.classList.remove("is-lifted");
+        floating.classList.add("is-settling");
+        floating.style.borderRadius = targetRadius;
+        floating.getBoundingClientRect();
+        floating.style.transform = `translate3d(${finalDx}px, ${finalDy}px, 0)`;
+        floating.addEventListener("transitionend", (te) => {
+          if (te.propertyName === "transform" || te.propertyName === "scale") {
+            finalizeSettle(true);
+          }
+        });
+      };
+
+      activeSessionCleanup = () => {
+        finished = true;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", finish);
+        try {
+          if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+        } catch {}
+        teardownVisuals(false);
+      };
+
+      window.addEventListener("pointermove", onMove, { passive: false });
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", finish);
+    };
+
+    handle.addEventListener("pointerdown", onPointerDown);
+    listeners.push(() => handle.removeEventListener("pointerdown", onPointerDown));
+  });
+
+  return () => {
+    activeSessionCleanup?.();
+    activeSessionCleanup = null;
+    listeners.forEach((fn) => fn());
+  };
+}
+
+export function attachIosPlatformDragReorder(opts: {
+  visibleBox: HTMLElement | null;
+  hiddenBox: HTMLElement | null;
+  onLiveReorder?: (visibleIds: string[], hiddenIds: string[]) => void;
+  onCommit: (visibleIds: string[], hiddenIds: string[]) => void;
+}): void {
+  activePlatformDragCleanup?.();
+  activePlatformDragCleanup = null;
+  const { visibleBox, hiddenBox, onLiveReorder, onCommit } = opts;
+  if (!visibleBox || !hiddenBox) return;
+
+  activePlatformDragCleanup = attachIosSmoothTwoGroupDrag({
+    zoneA: visibleBox,
+    zoneB: hiddenBox,
+    scrollEl: visibleBox.closest<HTMLElement>(".ios-scroll"),
+    rowSelector: ".ios-plat-drag-row",
+    handleSelector: ".ios-plat-drag-handle[data-ios-plat-drag-id]",
+    getRowId: (r) => r.dataset.platId,
+    minZoneACount: 1,
+    minZoneAPredicate: (r) => !r.classList.contains("is-unsupported"),
+    onLiveReorder,
+    onCommit,
+  });
 }
 
 export function autoResizeChatInput(el: HTMLTextAreaElement | null): void {
@@ -440,6 +980,8 @@ export function detachIosGestures(): void {
   activeSheetDragCleanup = null;
   activeMoreDragCleanup?.();
   activeMoreDragCleanup = null;
+  activePlatformDragCleanup?.();
+  activePlatformDragCleanup = null;
 }
 
 export function attachIosEdgeSwipeBack(opts: {
@@ -512,7 +1054,7 @@ export function attachIosEdgeSwipeBack(opts: {
     const edgeZone = Math.min(48, Math.max(36, Math.round(rect.width * 0.12)));
 
     // Clear enter animation fill-mode so inline transform is never locked
-    pageEl.classList.remove("entering");
+    pageEl.classList.remove("entering", "just-opened");
     pageEl.closest(".inline-modal")?.classList.remove("animate-in");
 
     if (activeSpring) {
@@ -808,92 +1350,28 @@ export function attachIosSheetDragDismiss(opts: {
 export function attachIosMoreDragReorder(opts: {
   primaryBox: HTMLElement | null;
   overflowBox: HTMLElement | null;
-  onDrop: (dragId: IosRootTabId, targetZone: "primary" | "overflow", targetIndex: number) => void;
+  onCommit: (primaryIds: IosRootTabId[], overflowIds: IosRootTabId[]) => void;
 }): void {
   activeMoreDragCleanup?.();
   activeMoreDragCleanup = null;
-  const { primaryBox, overflowBox, onDrop } = opts;
+  const { primaryBox, overflowBox, onCommit } = opts;
   if (!primaryBox || !overflowBox) return;
 
-  const listeners: Array<() => void> = [];
-  const handles = document.querySelectorAll<HTMLElement>(".orca-drag-handle[data-drag-id]");
-
-  handles.forEach((handle) => {
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
-      const dragId = handle.dataset.dragId as IosRootTabId | undefined;
-      if (!dragId || dragId === "messages") return;
-      const rowEl = handle.closest<HTMLElement>(".orca-more-row");
-      if (!rowEl) return;
-      e.preventDefault();
-      e.stopPropagation();
-
-      const rowRect = rowEl.getBoundingClientRect();
-      const offsetY = e.clientY - rowRect.top;
-      const ghost = rowEl.cloneNode(true) as HTMLElement;
-      ghost.classList.add("orca-drag-ghost");
-      ghost.style.width = `${rowRect.width}px`;
-      ghost.style.left = `${rowRect.left}px`;
-      ghost.style.top = `${rowRect.top}px`;
-      document.body.appendChild(ghost);
-
-      rowEl.classList.add("is-dragging");
-      let currentZone: "primary" | "overflow" =
-        handle.dataset.dragZone === "primary" ? "primary" : "overflow";
-      let currentIndex = Number(rowEl.dataset.moreIdx ?? 0);
-
-      const computeDropTarget = (clientY: number) => {
-        const pRect = primaryBox.getBoundingClientRect();
-        const oRect = overflowBox.getBoundingClientRect();
-        const midBoundary = (pRect.bottom + oRect.top) / 2;
-        const zone: "primary" | "overflow" = clientY <= midBoundary ? "primary" : "overflow";
-        const container = zone === "primary" ? primaryBox : overflowBox;
-        primaryBox.classList.toggle("drop-highlight", zone === "primary");
-        overflowBox.classList.toggle("drop-highlight", zone === "overflow");
-
-        const rows = Array.from(container.querySelectorAll<HTMLElement>(".orca-more-row"));
-        let idx = rows.length;
-        for (let i = 0; i < rows.length; i++) {
-          const r = rows[i].getBoundingClientRect();
-          if (clientY < r.top + r.height / 2) {
-            idx = i;
-            break;
-          }
-        }
-        if (zone === "primary" && idx < 1) idx = 1;
-        currentZone = zone;
-        currentIndex = idx;
-      };
-
-      const onPointerMove = (ev: PointerEvent) => {
-        ev.preventDefault();
-        ghost.style.top = `${ev.clientY - offsetY}px`;
-        computeDropTarget(ev.clientY);
-      };
-
-      const finishDrag = (ev: PointerEvent) => {
-        window.removeEventListener("pointermove", onPointerMove);
-        window.removeEventListener("pointerup", finishDrag);
-        window.removeEventListener("pointercancel", finishDrag);
-        primaryBox.classList.remove("drop-highlight");
-        overflowBox.classList.remove("drop-highlight");
-        rowEl.classList.remove("is-dragging");
-        ghost.remove();
-        if (ev.type !== "pointercancel") {
-          onDrop(dragId, currentZone, currentIndex);
-        }
-      };
-
-      window.addEventListener("pointermove", onPointerMove, { passive: false });
-      window.addEventListener("pointerup", finishDrag);
-      window.addEventListener("pointercancel", finishDrag);
-    };
-
-    handle.addEventListener("pointerdown", onPointerDown);
-    listeners.push(() => handle.removeEventListener("pointerdown", onPointerDown));
+  activeMoreDragCleanup = attachIosSmoothTwoGroupDrag({
+    zoneA: primaryBox,
+    zoneB: overflowBox,
+    scrollEl: primaryBox.closest<HTMLElement>(".ios-sheet-scroll, .ios-scroll"),
+    rowSelector: ".orca-more-row",
+    handleSelector: ".orca-drag-handle[data-drag-id]",
+    getRowId: (r) => r.dataset.moreId,
+    canDragRow: (r) => r.dataset.moreId !== "messages",
+    minZoneACount: 2,
+    maxZoneACount: 4,
+    lockedZoneATopCount: 1,
+    onCommit: (primaryIds, overflowIds) => {
+      onCommit(primaryIds as IosRootTabId[], overflowIds as IosRootTabId[]);
+    },
   });
-
-  activeMoreDragCleanup = () => listeners.forEach((fn) => fn());
 }
 
 export function bindIosScrollBehaviors(root: HTMLElement): void {
