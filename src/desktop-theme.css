@@ -1,7 +1,6 @@
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
 /* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: Orca-T3 Neutral (hue 255) · designed-as-app
  * Scope: Desktop only (.desktop-shell.wx-desktop). Mobile/iOS (.mobile-shell.wx-mobile) untouched.
- * Reference: /Volumes/P41-Work/开发/叠号-iOS设计/design-preview/t3-hallmark/叠号-macOS-T3-Hallmark精修版.html
  */
 
 .desktop-shell.wx-desktop {
@@ -1777,3 +1776,137 @@
     width: auto;
   }
 }
+
+/* Native sidebar below the transparent manager WebView. */
+.desktop-shell.wx-desktop .glass-icon-pill.sidebar-material-toggle {width:auto; padding:0 9px; font-size:12px; white-space:nowrap; border-radius:6px}
+.desktop-shell.wx-desktop .sidebar-material-toggle[aria-pressed=true] {color:var(--dh-brand);background:var(--dh-brand-soft)}
+.desktop-shell.wx-desktop .lg-dock-app-tile.ai-prov {
+  overflow:hidden; border-radius:9px; border:1px solid var(--dh-border);
+  background:rgba(255,255,255,.78); box-shadow:0 2px 5px rgba(15,23,42,.08);
+}
+:root[data-theme=dark] .desktop-shell.wx-desktop .lg-dock-app-tile.ai-prov {background:rgba(255,255,255,.09)}
+.desktop-shell.wx-desktop :is(.icon-unsupported,.lg-dock-app-tile.is-unsupported) {filter:grayscale(1)}
+.desktop-shell.wx-desktop .wx-rail-btn.is-unsupported .lg-dock-app-tile.is-unsupported {opacity:.58}
+
+  :root[data-platform=macos][data-sidebar-glass=true][data-perf-mode=false] {
+    &, body, #app, .desktop-shell.wx-desktop.is-macos,
+    .desktop-shell.wx-desktop .wx-middle-col .wx-search-bar,
+    .desktop-shell.wx-desktop > .inline-modal.dh-settings-overlay,
+    .desktop-shell.wx-desktop > .inline-modal.dh-settings-overlay .settings-modal-card.is-two-col,
+    .desktop-shell.wx-desktop .orca-set-shell {background:transparent}
+    .desktop-shell.wx-desktop .wx-rail.wx-left-rail {background:color-mix(in srgb,var(--dh-text-primary) 4%,transparent)}
+    .desktop-shell.wx-desktop :is(.wx-middle-col,.orca-set-sidebar) {background:color-mix(in srgb,var(--dh-bg-sidebar) 17%,transparent)}
+    .desktop-shell.wx-desktop:has(> .dh-settings-overlay) > :is(.wx-workspace-body,.dh-statusbar) {visibility:hidden}
+  }
+
+.desktop-shell.wx-desktop .wx-rail.wx-left-rail.lg-dock-rail {
+  width:var(--wx-rail-w); flex:0 0 var(--wx-rail-w); padding:8px 6px; gap:4px;
+}
+.desktop-shell.wx-desktop .wx-rail.wx-left-rail.lg-dock-rail.is-collapsed {
+  width:0;flex:0 0 0;padding:0;border:0;
+}
+.desktop-shell.wx-desktop .wx-left-rail :is(.wx-rail-nav,.wx-rail-footer) {gap:4px}
+.desktop-shell.wx-desktop .wx-left-rail :is(.wx-rail-btn,.wx-rail-util-btn) {width:36px;height:36px;max-width:36px;padding:0}
+.desktop-shell.wx-desktop .wx-rail-btn.is-unsupported {opacity:1}
+.desktop-shell.wx-desktop .lg-dock-app-tile.is-unsupported .icon-unsupported {opacity:1}
+
+/* The upstream 14px workspace gap is absent in the T3 shell. */
+.desktop-shell.wx-desktop .wx-seam-toggle-slot {width:0;flex-basis:0;margin:0}
+.desktop-shell.wx-desktop .wx-seam-toggle-btn {left:-8px}
+.desktop-shell.wx-desktop :is(.wx-middle-col,.wx-rail).is-collapsed {margin-right:0 !important}
+.desktop-shell.wx-desktop :is(.wx-middle-col,.orca-set-sidebar) {--wx-text-muted:var(--dh-text-secondary)}
+:root[data-theme=dark] .desktop-shell.wx-desktop .wx-middle-col :is(.wx-empty-text,.wx-plus-btn),
+:root[data-theme=dark] .desktop-shell.wx-desktop .wx-search-input::placeholder {color:#c3cad5}
+:root[data-theme=dark] .desktop-shell.wx-desktop .group-provider-tag.icon-unsupported {color:#e1e3e7}
+.desktop-shell.wx-desktop .wx-rail-btn.active::before {left:-8px}
+
+/* Preserve the normal click target and lift only the grip. */
+.desktop-shell.wx-desktop .sort-grip {cursor:grab; touch-action:pan-y; -webkit-user-select:none}
+.desktop-shell.wx-desktop .sort-grip img {-webkit-user-drag:none}
+.desktop-shell.wx-desktop .sort-grip button {cursor:pointer}
+.desktop-shell.wx-desktop .sort-grip button:disabled {cursor:default}
+.desktop-shell.wx-desktop.sort-moving, .desktop-shell.wx-desktop.sort-moving * {cursor:grabbing!important; user-select:none}
+.desktop-shell.wx-desktop .sort-source {opacity:.28}
+.desktop-shell.wx-desktop .sort-ghost, .desktop-shell.wx-desktop .sort-marker {
+  position:fixed; top:0; left:0; pointer-events:none; z-index:100; transition:none;
+}
+.desktop-shell.wx-desktop .sort-ghost {
+  background:var(--dh-bg-surface)!important; border-radius:9px;
+  box-shadow:0 5px 18px #0002,0 1px 3px #0001,inset 0 0 0 1px var(--dh-border-strong);
+}
+.desktop-shell.wx-desktop .sort-ghost::before {display:none}
+.desktop-shell.wx-desktop .sort-ghost :is(.reorder-stack,.wx-group-add-btn){visibility:hidden}
+.desktop-shell.wx-desktop .sort-marker {height:2px; border-radius:2px; background:var(--dh-brand); z-index:101}
+.desktop-shell.wx-desktop .sort-marker::before {
+  content:""; position:absolute; left:0; top:-2px; width:6px; height:6px;
+  background:var(--dh-brand); border-radius:50%;
+}
+.desktop-shell.wx-desktop .wx-group-head .section-reorder-stack {opacity:0}
+.desktop-shell.wx-desktop .wx-group-head:is(:hover,:focus-within) .section-reorder-stack {opacity:1}
+.desktop-shell.wx-desktop .wx-left-rail .wx-rail-nav {overflow-y:auto; scrollbar-width:none}
+
+/* Desktop contact list and add-account flow. */
+.desktop-shell.wx-desktop .wx-contacts-scroll-body {padding:3px 0}
+.desktop-shell.wx-desktop .wx-contacts-scroll-body .wx-group-head {
+  height:40px; gap:9px; padding:0 9px; border-radius:7px; color:var(--dh-text-primary);
+}
+.desktop-shell.wx-desktop .wx-contacts-scroll-body .wx-group-title {font-size:13px;font-weight:500;color:inherit}
+.desktop-shell.wx-desktop .wx-contacts-scroll-body .wx-group-icon-pill {width:20px;height:20px;border-radius:6px}
+.desktop-shell.wx-desktop .wx-group-logo-wrap,.desktop-shell.wx-desktop .wx-contacts-scroll-body .wx-group-logo {height:22px;width:22px}
+.desktop-shell.wx-desktop .wx-contacts-scroll-body .wx-contact-section.is-empty :is(.wx-chevron,.wx-contact-items,.wx-group-count),
+.desktop-shell.wx-desktop .wx-contact-section.is-unsupported :is(.wx-group-count,.wx-group-add-btn,.wx-chevron) {display:none}
+.desktop-shell.wx-desktop .wx-contacts-scroll-body .wx-contact-section.is-empty .wx-group-add-btn {opacity:0}
+.desktop-shell.wx-desktop .wx-contacts-scroll-body .wx-contact-section.is-empty:is(:hover,:focus-within) .wx-group-add-btn {opacity:1}
+.desktop-shell.wx-desktop .wx-contacts-scroll-body .wx-contact-section.is-unsupported .wx-group-head {color:var(--dh-text-secondary);cursor:not-allowed;background:transparent}
+.desktop-shell.wx-desktop .blocked-caption {font-size:11px;color:var(--dh-text-secondary);padding:14px 10px 5px;margin-top:10px;border-top:1px solid var(--dh-border)}
+.desktop-shell.wx-desktop .wx-plus-btn.contact-add {color:var(--dh-brand);background:var(--dh-brand-soft);border-radius:7px}
+.desktop-shell.wx-desktop .wx-plus-btn.contact-add:hover {background:var(--dh-brand);color:var(--dh-brand-fg)}
+.desktop-shell.wx-desktop .contacts-actions {width:185px;top:42px;right:10px}
+.desktop-shell.wx-desktop .contacts-actions .wx-plus-item {min-height:31px;justify-content:flex-start;gap:9px;padding:5px 10px}
+.desktop-shell.wx-desktop .contacts-actions .wx-plus-item svg {width:15px;height:15px}
+.desktop-shell.wx-desktop .contacts-actions .wx-plus-item:is(:nth-child(4),:nth-child(6)) {border-top:1px solid var(--dh-border);border-radius:0}
+.desktop-shell.wx-desktop .contact-empty-main .stage-card {background:none;border:none;box-shadow:none;gap:13px}
+.desktop-shell.wx-desktop .contact-empty-main .stage-card > svg {width:34px;height:34px;color:var(--dh-text-muted);stroke-width:1.4}
+.desktop-shell.wx-desktop .contact-empty-main .placeholder-title {font-size:16px;font-weight:600}
+.desktop-shell.wx-desktop > .inline-modal.t3-editor {background:rgba(10,15,25,.23);backdrop-filter:none;-webkit-backdrop-filter:none}
+.desktop-shell.wx-desktop > .inline-modal.t3-editor .add-sheet {
+  width:min(468px,calc(100vw - 48px));padding:0;gap:0;display:block;overflow-y:auto;max-height:calc(100vh - 48px);color:var(--dh-text-primary);
+  background:var(--dh-bg-surface); box-shadow:0 16px 65px rgba(0,0,0,.20),0 1px 5px rgba(0,0,0,.06);border-radius:15px;
+}
+.add-sheet header,.add-steps,.add-foot,.add-row,.add-current,.add-option,.add-sheet summary {display:flex; align-items:center}
+.add-sheet header, .add-foot, .add-row {justify-content:space-between}
+.add-sheet header {padding:16px 17px 7px 22px}
+.add-sheet h2 {font-size:18px;font-weight:620;line-height:1.5;margin:0}
+.add-sheet button:not(.btn),.add-sheet .add-row input,.add-sheet .add-row select {color:inherit;font:inherit;background:transparent;border:0}
+.add-sheet .add-steps {padding:0 22px 15px;gap:9px;color:var(--dh-text-muted);border-bottom:1px solid var(--dh-border)}
+.add-sheet .add-steps button {font-size:12px;cursor:pointer;padding:0;line-height:1.7}
+.add-sheet .add-steps button[aria-current] {color:var(--dh-text-primary);font-weight:550;cursor:default}
+.add-sheet .add-steps button:disabled {cursor:default}
+.add-sheet .add-steps button:not([aria-current]):enabled:hover {color:var(--dh-brand)}
+.add-grid {display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:20px 22px}
+.add-sheet .add-grid .add-option {gap:10px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid var(--dh-border-strong);padding:0 13px;height:48px;border-radius:9px;background:var(--dh-bg-app)}
+.add-sheet .add-grid .add-option:hover {background:var(--dh-bg-hover);border-color:var(--dh-text-muted)}
+.add-sheet .add-option:active {background:var(--dh-bg-active)}
+.add-sheet .add-icon,.add-option>svg {width:24px;height:24px;object-fit:contain;border-radius:6px}
+.add-sheet .add-fields {padding:6px 22px 10px;font-size:13px}
+.add-sheet .add-row {width:100%;padding:0;min-height:48px;gap:14px;border-bottom:1px solid var(--dh-border)}
+.add-sheet button.add-row {cursor:pointer}
+.add-current {gap:8px}
+.add-sheet .add-row input,.add-sheet .add-row select {border:1px solid transparent;border-radius:6px;font-size:13px;text-align:right;min-width:0;padding:5px 7px;max-width:70%;width:255px;color:var(--dh-text-primary)}
+.add-sheet .add-row select {appearance:auto;cursor:pointer;width:auto}
+.add-sheet .add-row input:focus {background:var(--dh-bg-app);border-color:var(--dh-brand);outline:none}
+.add-sheet .add-row input::placeholder {color:var(--dh-text-muted)}
+.add-sheet .add-row:hover .add-current {color:var(--dh-brand)}
+.add-sheet summary {min-height:38px;line-height:1.5;gap:6px;cursor:pointer;font-size:12px;color:var(--dh-text-secondary);list-style:none}
+.add-sheet summary::-webkit-details-marker {display:none}
+.add-sheet details[open] > summary > svg {transform:rotate(90deg)}
+.add-sheet .add-foot {border-top:1px solid var(--dh-border);padding:14px 22px;gap:12px}
+.add-sheet .add-foot span {font-size:12px;color:var(--dh-text-muted)}
+.add-sheet .add-foot button {font:inherit;font-size:12px;min-height:30px}
+.add-sheet .add-foot button:disabled {opacity:.55;cursor:default}
+
+.add-sheet .add-options .modal-input {width:100%;min-width:0}
+.add-sheet .add-options .modal-desc {display:block;margin:8px 0 4px}
+.add-sheet .add-options .modal-hint {margin:5px 0}
+.add-sheet .add-options .modal-hint[hidden] {display:none}
+.add-sheet .update-error-box,.add-sheet .settings-tabs {margin:0 22px 10px}

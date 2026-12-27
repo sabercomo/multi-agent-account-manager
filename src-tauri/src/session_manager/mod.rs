@@ -3209,7 +3209,8 @@ impl SessionManager {
         let mut locked = self.inner.lock().await;
         locked.notice = Some(err);
       }
-      #[cfg(any(target_os = "macos", windows))]
+      // On macOS register Cue URL handlers only when signing in, not on every startup.
+      #[cfg(windows)]
       {
         let mgr_cue = Arc::clone(self);
         let app_cue = app.clone();

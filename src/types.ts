@@ -372,6 +372,7 @@ export interface AppearanceConfig {
   accent: string;
   density: AppearanceDensity;
   glassBlurPx: number;
+  sidebarGlass: boolean;
   reduceMotion: boolean;
   performanceMode: boolean;
 }

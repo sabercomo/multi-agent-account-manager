@@ -3911,7 +3911,7 @@ fn resolve_default_app_data_dir() -> Option<std::path::PathBuf> {
       std::path::PathBuf::from(home)
         .join("Library")
         .join("Application Support")
-        .join("com.ldjx.accountmanager")
+        .join("com.sabercomo.diehao.t3")
     });
   }
   #[cfg(windows)]
@@ -4168,6 +4168,8 @@ pub fn run() {
           .min_inner_size(760.0, 520.0);
         #[cfg(target_os = "macos")]
         let main_window_builder = main_window_builder
+          .transparent(true)
+          .effects(tauri::window::EffectsBuilder::new().effect(tauri::window::Effect::Sidebar).build())
           .title_bar_style(tauri::TitleBarStyle::Overlay)
           .hidden_title(true);
         #[cfg(windows)]
@@ -4215,8 +4217,8 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         platform::position_macos_traffic_lights(
           &main_window,
-          28.0 * initial_zoom,
-          39.0 * initial_zoom,
+          15.0 * initial_zoom,
+          23.0 * initial_zoom,
         );
 
         #[cfg(windows)]
@@ -4232,6 +4234,7 @@ pub fn run() {
         let build_manager_wv = |#[allow(unused_variables)] sw_mode: bool| {
           let builder =
             tauri::webview::WebviewBuilder::new("manager", tauri::WebviewUrl::App("index.html".into()))
+              .transparent(cfg!(target_os = "macos"))
               .disable_drag_drop_handler()
               .on_navigation(|url| {
                 url.as_str() == "about:blank"
@@ -4426,7 +4429,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let Some(win) = app_for_resize.get_window("main") {
               let z = mgr_for_resize.ui_zoom_factor();
-              platform::position_macos_traffic_lights(&win, 28.0 * z, 39.0 * z);
+              platform::position_macos_traffic_lights(&win, 15.0 * z, 23.0 * z);
             }
             let seq = resize_seq.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
             let seq_ref = Arc::clone(&resize_seq);
@@ -4456,7 +4459,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let Some(win) = app_for_resize.get_window("main") {
               let z = mgr_for_resize.ui_zoom_factor();
-              platform::position_macos_traffic_lights(&win, 28.0 * z, 39.0 * z);
+              platform::position_macos_traffic_lights(&win, 15.0 * z, 23.0 * z);
             }
             if *focused {
               let app_inner = app_for_resize.clone();
