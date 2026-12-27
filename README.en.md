@@ -1,4 +1,42 @@
-# Multi-Agent Account Manager (Diehao)
+# Multi-Agent Account Manager (Diehao) — iOS Frontend Redesign Fork
+
+> [!NOTE]
+> **Fork Notice**: This repository is a personal fork of [`ldjx7/multi-agent-account-manager`](https://github.com/ldjx7/multi-agent-account-manager) ([Apache-2.0](LICENSE)) with a **redesigned iOS frontend UI and native interaction layer** (unofficial community fork).
+> All upstream Rust backend logic, security/IPC boundaries, protocol handlers, encrypted sync, proxy pool, and desktop/Android implementations remain intact. The iOS redesign lives on branch `feat/ios-orca-v9-ui`.
+
+### iOS Redesign Highlights
+
+- **Native UIKit Tab Bar (iOS 26 Liquid Glass)**: Dynamic `UITabBarController` synced with web routes, customizable via drag-to-reorder in the adaptive "More" half-sheet.
+- **Native-Feel Drag-to-Reorder (Lift + FLIP + Settle)**: Direct two-group cross-section drag in both Platform Picker and the "More" sheet with elevated card shadows, live FLIP sibling displacement, synchronized card height transitions, and smooth landing settle.
+- **Native Messages, Contacts & InsetGrouped Settings**: Two-way message filter, bottom floating glass search bar, compact `+` popover, QQ-style multi-select group/broadcast creation, full-screen account profiles, and instant-persisting iOS Settings subpages in light & dark mode.
+
+### Live Interactive Demos (iPhone 17 · iOS 26.3)
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/ios-redesign/demo-platform-drag.gif" alt="Platform two-group FLIP drag reorder" width="260" /><br/>
+      <sub><b>Platform Reorder &amp; Hide (Two-Group Direct Drag)</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/ios-redesign/demo-more-tabbar.gif" alt="More half-sheet drag and live tab bar sync" width="260" /><br/>
+      <sub><b>Adaptive "More" Sheet &amp; Native Tab Bar Sync</b></sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/ios-redesign/01-messages-light.png" alt="Messages Light" width="190" /><br/><sub>Messages (Light)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/03-more-sheet-light.png" alt="More Sheet" width="190" /><br/><sub>More Half-Sheet</sub></td>
+    <td align="center"><img src="docs/ios-redesign/06-platform-drag-dark.png" alt="Platform Drag Dark" width="190" /><br/><sub>Platform Drag (Dark)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/07-settings-dark.png" alt="Settings Dark" width="190" /><br/><sub>Settings (Dark)</sub></td>
+  </tr>
+</table>
+
+---
+
+## Upstream Project Documentation · Multi-Agent Account Manager (Diehao)
 
 [简体中文](README.md) | **English**
 

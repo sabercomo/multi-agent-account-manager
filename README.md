@@ -1,4 +1,51 @@
-# 叠号（Multi-Agent Account Manager）
+# 叠号 · iOS 前端重做 Fork（Multi-Agent Account Manager）
+
+> [!NOTE]
+> **Fork 说明**：本仓库基于上游开源项目 [`ldjx7/multi-agent-account-manager`](https://github.com/ldjx7/multi-agent-account-manager)（[Apache-2.0](LICENSE)）创建，**独立重做了 iOS 端前端界面与原生交互体验**（非上游官方发行版）。
+> 上游的 Rust 核心后端、安全与 IPC 边界、多协议会话、端到端加密同步、内置代理池以及 macOS / Windows / Android 端代码均保持原样保留；本 Fork 的 iOS 重构代码位于 `feat/ios-orca-v9-ui` 分支。
+
+### iOS 端独立重做亮点
+
+- **原生 UIKit 底栏（Liquid Glass）**：通过原生 `UITabBarController` 驱动底部导航栏，支持在「更多」里自由拖拽调整顺序并实时同步到底栏。
+- **原生手感拖拽重排（浮起 + FLIP 避让 + 落座）**：「选择平台 / 平台显示与排序」与「更多」自适应半屏弹层统一采用两组直拖，拖起时卡片实体浮起带柔和投影，邻行通过 FLIP 实时让位，跨组时卡片高度同步伸缩，松手弹簧落座。
+- **消息 & 联系人原生化重构**：消息页双段切换 + 底部悬浮毛玻璃搜索 + 紧凑 `+` 菜单 + QQ 式联系人多选发起群聊/群发；联系人页按用户分组收纳与全屏资料页。
+- **全量 InsetGrouped 表单与设置页**：新增/编辑账号拆分为原生二级选择页（平台、出口节点、时区、高级代理与 Cookie）；设置页 4 分组 + 5 个二级设置页即时持久化，完整支持深浅色、安全区与键盘视口适配。
+
+### 实机交互动图预览（iPhone 17 · iOS 26.3）
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/ios-redesign/demo-platform-drag.gif" alt="选择平台两组跨组直拖重排" width="260" /><br/>
+      <sub><b>平台排序与隐藏（两组跨组直拖 + FLIP 实时让位）</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/ios-redesign/demo-more-tabbar.gif" alt="更多半屏弹层拖拽与原生底栏联动" width="260" /><br/>
+      <sub><b>「更多」半屏弹层拖拽 &amp; 原生底栏实时联动</b></sub>
+    </td>
+  </tr>
+</table>
+
+### 浅色 / 深色界面截图
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/ios-redesign/01-messages-light.png" alt="消息页浅色" width="190" /><br/><sub>消息（浅色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/02-messages-plus-light.png" alt="快捷菜单浅色" width="190" /><br/><sub>快捷菜单（浅色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/03-more-sheet-light.png" alt="更多半屏弹层" width="190" /><br/><sub>更多半屏弹层</sub></td>
+    <td align="center"><img src="docs/ios-redesign/04-platform-drag-light.png" alt="选择平台两组直拖" width="190" /><br/><sub>平台直拖（浅色）</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/ios-redesign/05-messages-dark.png" alt="消息页深色" width="190" /><br/><sub>消息（深色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/06-platform-drag-dark.png" alt="平台拖动后深色" width="190" /><br/><sub>平台直拖（深色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/07-settings-dark.png" alt="设置首页深色" width="190" /><br/><sub>设置（深色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/08-appearance-dark.png" alt="外观二级页深色" width="190" /><br/><sub>外观设置（深色）</sub></td>
+  </tr>
+</table>
+
+---
+
+## 以下为上游原项目说明 · 叠号（Multi-Agent Account Manager）
 
 **简体中文** | [English](README.en.md)
 
