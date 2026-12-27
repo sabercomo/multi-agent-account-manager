@@ -69,7 +69,229 @@ export const IOS_ICONS = {
   github: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>`,
   globePlus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a13 13 0 0 1 3 9 13 13 0 0 1-3 9 13 13 0 0 1-3-9 13 13 0 0 1 3-9z"/></svg>`,
   close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  photo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-4.8-4.8a1.5 1.5 0 0 0-2.1 0L6 19.2"/></svg>`,
+  grip6: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="5" y1="8" x2="19" y2="8"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="5" y1="16" x2="19" y2="16"/></svg>`,
+  lock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+  ellipsis: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`,
+  send: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/></svg>`,
+  chevronDown: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`,
+  tabMessage: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`,
+  tabContacts: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.8 18.2a6.5 6.5 0 0 1 10.4 0"/></svg>`,
+  settingsGear: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.39 1.26 1 1.51h.09a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
+  refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`,
+  edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
 } as const;
+
+// ----- Orca-Style Customizable Bottom Tabs & More Sheet State -----
+
+export type IosRootTabId =
+  | "messages"
+  | "contacts"
+  | "me"
+  | "notes"
+  | "prompt-templates"
+  | "account-groups"
+  | "proxy-pool";
+
+export interface IosTabPageMeta {
+  id: IosRootTabId;
+  labelZh: string;
+  labelEn: string;
+  shortZh: string;
+  shortEn: string;
+  icon: string;
+  symbol: string;
+  locked?: boolean;
+}
+
+export const IOS_ALL_TAB_PAGES: readonly IosTabPageMeta[] = [
+  { id: "messages", labelZh: "消息", labelEn: "Messages", shortZh: "消息", shortEn: "Messages", icon: IOS_ICONS.tabMessage, symbol: "message", locked: true },
+  { id: "contacts", labelZh: "联系人", labelEn: "Contacts", shortZh: "联系人", shortEn: "Contacts", icon: IOS_ICONS.tabContacts, symbol: "person.crop.circle" },
+  { id: "me", labelZh: "设置", labelEn: "Settings", shortZh: "设置", shortEn: "Settings", icon: IOS_ICONS.settingsGear, symbol: "gearshape" },
+  { id: "notes", labelZh: "全局笔记本", labelEn: "Notes", shortZh: "笔记", shortEn: "Notes", icon: IOS_ICONS.note, symbol: "doc.text" },
+  { id: "prompt-templates", labelZh: "Prompt 模板", labelEn: "Prompt Templates", shortZh: "模板", shortEn: "Templates", icon: IOS_ICONS.sparkles, symbol: "sparkles" },
+  { id: "account-groups", labelZh: "账号分组管理", labelEn: "Account Groups", shortZh: "分组", shortEn: "Groups", icon: IOS_ICONS.folder, symbol: "folder" },
+  { id: "proxy-pool", labelZh: "代理池", labelEn: "Proxy Pool", shortZh: "代理池", shortEn: "Proxies", icon: IOS_ICONS.globe, symbol: "globe" },
+];
+
+export const IOS_DEFAULT_PRIMARY_TABS: readonly IosRootTabId[] = ["messages", "contacts", "me"];
+export const IOS_DEFAULT_OVERFLOW_TABS: readonly IosRootTabId[] = [
+  "notes",
+  "prompt-templates",
+  "account-groups",
+  "proxy-pool",
+];
+
+const IOS_PRIMARY_TABS_KEY = "maam.ios.tabBarPrimary.v1";
+const IOS_OVERFLOW_TABS_KEY = "maam.ios.moreOverflowOrder.v1";
+const IOS_PERSONALIZED_PROFILE_KEY = "maam.ios.personalizedContactProfile.v1";
+
+export function getIosTabMeta(id: string): IosTabPageMeta {
+  return IOS_ALL_TAB_PAGES.find((t) => t.id === id) ?? IOS_ALL_TAB_PAGES[0];
+}
+
+export function availableIosTabIds(supportsProxy: boolean): IosRootTabId[] {
+  return IOS_ALL_TAB_PAGES
+    .map((t) => t.id)
+    .filter((id) => supportsProxy || id !== "proxy-pool");
+}
+
+export function loadIosTabLayout(supportsProxy: boolean): {
+  primary: IosRootTabId[];
+  overflow: IosRootTabId[];
+} {
+  const allowed = new Set<IosRootTabId>(availableIosTabIds(supportsProxy));
+  let primary: IosRootTabId[] = [...IOS_DEFAULT_PRIMARY_TABS];
+  let savedOverflow: IosRootTabId[] = [];
+  try {
+    const rawPrimary = localStorage.getItem(IOS_PRIMARY_TABS_KEY);
+    if (rawPrimary) {
+      const parsed = JSON.parse(rawPrimary);
+      if (Array.isArray(parsed)) {
+        const clean = parsed.filter(
+          (x): x is IosRootTabId => typeof x === "string" && allowed.has(x as IosRootTabId)
+        );
+        const deduped: IosRootTabId[] = ["messages"];
+        for (const id of clean) {
+          if (id !== "messages" && !deduped.includes(id)) deduped.push(id);
+          if (deduped.length >= 4) break;
+        }
+        if (deduped.length >= 2) primary = deduped;
+      }
+    }
+    const rawOverflow = localStorage.getItem(IOS_OVERFLOW_TABS_KEY);
+    if (rawOverflow) {
+      const parsed = JSON.parse(rawOverflow);
+      if (Array.isArray(parsed)) {
+        savedOverflow = parsed.filter(
+          (x): x is IosRootTabId => typeof x === "string" && allowed.has(x as IosRootTabId)
+        );
+      }
+    }
+  } catch {
+    // fallback to defaults
+  }
+  const overflow: IosRootTabId[] = [];
+  for (const id of savedOverflow) {
+    if (!primary.includes(id) && !overflow.includes(id) && allowed.has(id)) {
+      overflow.push(id);
+    }
+  }
+  for (const id of IOS_DEFAULT_OVERFLOW_TABS) {
+    if (allowed.has(id) && !primary.includes(id) && !overflow.includes(id)) {
+      overflow.push(id);
+    }
+  }
+  for (const id of allowed) {
+    if (!primary.includes(id) && !overflow.includes(id)) {
+      overflow.push(id);
+    }
+  }
+  return { primary, overflow };
+}
+
+export function saveIosTabLayout(primary: IosRootTabId[], overflow: IosRootTabId[]): void {
+  try {
+    localStorage.setItem(IOS_PRIMARY_TABS_KEY, JSON.stringify(primary));
+    localStorage.setItem(IOS_OVERFLOW_TABS_KEY, JSON.stringify(overflow));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function isIosTabLayoutDefault(
+  primary: readonly IosRootTabId[],
+  overflow: readonly IosRootTabId[],
+  supportsProxy: boolean
+): boolean {
+  const defaultOverflow = IOS_DEFAULT_OVERFLOW_TABS.filter(
+    (id) => supportsProxy || id !== "proxy-pool"
+  );
+  return (
+    primary.join(",") === IOS_DEFAULT_PRIMARY_TABS.join(",") &&
+    overflow.join(",") === defaultOverflow.join(",")
+  );
+}
+
+export function applyIosMoreDragDrop(opts: {
+  primary: readonly IosRootTabId[];
+  overflow: readonly IosRootTabId[];
+  dragId: IosRootTabId;
+  targetZone: "primary" | "overflow";
+  targetIndex: number;
+}): { primary: IosRootTabId[]; overflow: IosRootTabId[]; changed: boolean } {
+  const { dragId, targetZone, targetIndex } = opts;
+  if (!dragId || dragId === "messages") {
+    return { primary: [...opts.primary], overflow: [...opts.overflow], changed: false };
+  }
+  let primary = [...opts.primary];
+  let overflow = [...opts.overflow];
+  const fromPrimary = primary.includes(dragId);
+
+  if (fromPrimary) {
+    primary = primary.filter((x) => x !== dragId);
+  } else {
+    overflow = overflow.filter((x) => x !== dragId);
+  }
+
+  if (targetZone === "primary") {
+    const clampedIdx = Math.max(1, Math.min(targetIndex, primary.length));
+    primary.splice(clampedIdx, 0, dragId);
+    if (primary.length > 4) {
+      const bumped = primary.pop();
+      if (bumped && bumped !== "messages") overflow.unshift(bumped);
+    }
+  } else {
+    // Keep at least 2 items in primary (messages + 1 tab)
+    if (fromPrimary && primary.length < 2) {
+      return { primary: [...opts.primary], overflow: [...opts.overflow], changed: false };
+    }
+    const clampedIdx = Math.max(0, Math.min(targetIndex, overflow.length));
+    overflow.splice(clampedIdx, 0, dragId);
+  }
+
+  const changed =
+    primary.join(",") !== opts.primary.join(",") || overflow.join(",") !== opts.overflow.join(",");
+  if (changed) saveIosTabLayout(primary, overflow);
+  return { primary, overflow, changed };
+}
+
+export function loadIosPersonalizedProfile(): boolean {
+  try {
+    return localStorage.getItem(IOS_PERSONALIZED_PROFILE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveIosPersonalizedProfile(enabled: boolean): void {
+  try {
+    localStorage.setItem(IOS_PERSONALIZED_PROFILE_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function autoResizeChatInput(el: HTMLTextAreaElement | null): void {
+  if (!el) return;
+  el.style.height = "auto";
+  const next = Math.min(136, Math.max(38, el.scrollHeight));
+  el.style.height = `${next}px`;
+  el.style.overflowY = el.scrollHeight > 136 ? "auto" : "hidden";
+}
+
+export function formatSafeInlineMarkdown(str: string): string {
+  const esc = str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  return esc
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`\n]+)`/g, '<code class="chat-inline-code">$1</code>');
+}
 
 export interface IosNavbarOptions {
   title: string;
@@ -209,28 +431,37 @@ function animateSpring(opts: {
 
 let activeEdgeSwipeCleanup: (() => void) | null = null;
 let activeSheetDragCleanup: (() => void) | null = null;
+let activeMoreDragCleanup: (() => void) | null = null;
 
 export function detachIosGestures(): void {
   activeEdgeSwipeCleanup?.();
   activeEdgeSwipeCleanup = null;
   activeSheetDragCleanup?.();
   activeSheetDragCleanup = null;
+  activeMoreDragCleanup?.();
+  activeMoreDragCleanup = null;
 }
 
 export function attachIosEdgeSwipeBack(opts: {
   pageEl: HTMLElement | null;
   backdropEl?: HTMLElement | null;
+  underPageEl?: HTMLElement | null;
   canSwipe?: () => boolean;
   onBeforePop?: () => boolean;
   onCommitPop: () => void;
 }): void {
   activeEdgeSwipeCleanup?.();
   activeEdgeSwipeCleanup = null;
-  const { pageEl, backdropEl, canSwipe = () => true, onBeforePop = () => true, onCommitPop } = opts;
+  const {
+    pageEl,
+    backdropEl,
+    underPageEl,
+    canSwipe = () => true,
+    onBeforePop = () => true,
+    onCommitPop,
+  } = opts;
   if (!pageEl) return;
 
-  const EDGE_WIDTH = 30;
-  const HYSTERESIS = 8;
   const tracker = new VelocityTracker();
   let pointerId: number | null = null;
   let startX = 0;
@@ -240,6 +471,7 @@ export function attachIosEdgeSwipeBack(opts: {
   let active = false;
   let decided = false;
   let activeSpring: SpringHandle | null = null;
+  let suppressClickUntil = 0;
 
   const applyProgress = (x: number) => {
     const w = Math.max(1, pageEl.clientWidth || window.innerWidth);
@@ -247,23 +479,42 @@ export function attachIosEdgeSwipeBack(opts: {
     currentX = clamped;
     const p = clamped / w;
     pageEl.style.transform = `translate3d(${clamped.toFixed(1)}px, 0, 0)`;
-    pageEl.style.boxShadow = `-12px 0 32px rgba(0, 0, 0, ${(0.18 * (1 - p)).toFixed(3)})`;
+    pageEl.style.boxShadow =
+      p > 0.005 ? `-12px 0 32px rgba(0, 0, 0, ${(0.22 * (1 - p)).toFixed(3)})` : "";
+    if (underPageEl) {
+      underPageEl.style.transform = `translate3d(${(-28 * (1 - p)).toFixed(1)}%, 0, 0)`;
+    }
     if (backdropEl) {
-      backdropEl.style.backgroundColor = `rgba(0, 0, 0, ${(0.18 * (1 - p)).toFixed(3)})`;
+      backdropEl.style.opacity = String(Math.max(0, 0.2 * (1 - p)).toFixed(3));
     }
   };
 
   const resetStyles = () => {
     pageEl.style.transform = "";
     pageEl.style.boxShadow = "";
-    if (backdropEl) backdropEl.style.backgroundColor = "";
+    if (underPageEl) underPageEl.style.transform = "";
+    if (backdropEl) backdropEl.style.opacity = "";
+  };
+
+  const onClickCapture = (e: MouseEvent) => {
+    if (performance.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
   };
 
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || !canSwipe()) return;
-    if ((e.target as HTMLElement | null)?.closest('input[type="range"], [data-no-edge-swipe]')) return;
+    if (e.button !== 0 || !canSwipe() || pointerId !== null) return;
+    if ((e.target as HTMLElement | null)?.closest('input, textarea, select, [data-no-edge-swipe]')) return;
     const rect = pageEl.getBoundingClientRect();
     const localX = e.clientX - rect.left;
+    // True iOS left-edge interactive pop zone (~44px) — never hijacks blank-area taps
+    const edgeZone = Math.min(48, Math.max(36, Math.round(rect.width * 0.12)));
+
+    // Clear enter animation fill-mode so inline transform is never locked
+    pageEl.classList.remove("entering");
+    pageEl.closest(".inline-modal")?.classList.remove("animate-in");
+
     if (activeSpring) {
       const live = activeSpring.cancel();
       activeSpring = null;
@@ -271,7 +522,7 @@ export function attachIosEdgeSwipeBack(opts: {
       active = true;
       decided = true;
     } else {
-      if (localX > EDGE_WIDTH) return;
+      if (localX > edgeZone) return;
       baseOffset = 0;
       active = false;
       decided = false;
@@ -288,10 +539,12 @@ export function attachIosEdgeSwipeBack(opts: {
     const dx = e.clientX - startX;
     const dy = e.clientY - startY;
     if (!decided) {
-      if (Math.hypot(dx, dy) < HYSTERESIS) return;
-      if (dx > 0 && dx > Math.abs(dy) * 1.25) {
+      if (Math.hypot(dx, dy) < 14) return;
+      if (dx >= 14 && dx > Math.abs(dy) * 1.6) {
         decided = true;
         active = true;
+        pageEl.classList.add("is-swiping");
+        if (underPageEl) underPageEl.classList.add("is-swiping-under");
         try { pageEl.setPointerCapture(e.pointerId); } catch {}
       } else {
         pointerId = null;
@@ -309,23 +562,32 @@ export function attachIosEdgeSwipeBack(opts: {
     pointerId = null;
     if (!active) return;
     active = false;
+    suppressClickUntil = performance.now() + 260;
     try {
       if (pageEl.hasPointerCapture(e.pointerId)) pageEl.releasePointerCapture(e.pointerId);
     } catch {}
     const w = Math.max(1, pageEl.clientWidth || window.innerWidth);
     const { vx } = tracker.getVelocity();
     const projected = currentX + projectMomentum(vx, 0.991);
-    const shouldPop = projected > w * 0.4 || vx > 520;
+    const isCancelEvent = e.type === "pointercancel";
+    // Require real travel distance (>= 48px for flick or >= 38% width) and respect reversal velocity sign
+    const shouldPop =
+      !isCancelEvent &&
+      vx >= -120 &&
+      ((currentX >= w * 0.38 && projected > w * 0.35) ||
+        (currentX >= 48 && vx > 420 && projected > w * 0.48));
     if (shouldPop && onBeforePop()) {
       activeSpring = animateSpring({
         from: currentX,
         to: w,
         velocity: vx,
         dampingRatio: 1.0,
-        response: 0.26,
+        response: 0.28,
         onUpdate: (v) => applyProgress(v),
         onComplete: () => {
           activeSpring = null;
+          pageEl.classList.remove("is-swiping");
+          if (underPageEl) underPageEl.classList.remove("is-swiping-under");
           resetStyles();
           onCommitPop();
         },
@@ -340,12 +602,15 @@ export function attachIosEdgeSwipeBack(opts: {
         onUpdate: (v) => applyProgress(v),
         onComplete: () => {
           activeSpring = null;
+          pageEl.classList.remove("is-swiping");
+          if (underPageEl) underPageEl.classList.remove("is-swiping-under");
           resetStyles();
         },
       });
     }
   };
 
+  pageEl.addEventListener("click", onClickCapture, true);
   pageEl.addEventListener("pointerdown", onPointerDown);
   pageEl.addEventListener("pointermove", onPointerMove);
   pageEl.addEventListener("pointerup", finish);
@@ -353,6 +618,7 @@ export function attachIosEdgeSwipeBack(opts: {
 
   activeEdgeSwipeCleanup = () => {
     activeSpring?.cancel();
+    pageEl.removeEventListener("click", onClickCapture, true);
     pageEl.removeEventListener("pointerdown", onPointerDown);
     pageEl.removeEventListener("pointermove", onPointerMove);
     pageEl.removeEventListener("pointerup", finish);
@@ -374,7 +640,7 @@ export function attachIosSheetDragDismiss(opts: {
     sheetEl,
     backdropEl,
     scrollSelector = ".ios-sheet-scroll, .modal-card",
-    headerSelector = ".ios-sheet-header, .ios-sheet-grabber-zone, .modal-title",
+    headerSelector = ".ios-sheet-header, .ios-sheet-grabber-zone, .v2-sheet-header, .v2-sheet-grabber-wrap, .modal-title",
     onBeforeDismiss = () => true,
     onDismissed,
   } = opts;
@@ -393,13 +659,13 @@ export function attachIosSheetDragDismiss(opts: {
   let activeSpring: SpringHandle | null = null;
 
   const applyY = (y: number) => {
-    const h = Math.max(1, sheetEl.clientHeight || 520);
+    const h = Math.max(1, sheetEl.clientHeight || 680);
     currentY = y;
     const visualY = y < 0 ? rubberBand(y, 260, 0.2) : y;
     sheetEl.style.transform = `translate3d(0, ${visualY.toFixed(1)}px, 0)`;
     if (backdropEl) {
       const p = Math.max(0, Math.min(1, y / h));
-      backdropEl.style.opacity = String((1 - p * 0.85).toFixed(3));
+      backdropEl.style.opacity = String((1 - p).toFixed(3));
     }
   };
 
@@ -409,7 +675,7 @@ export function attachIosSheetDragDismiss(opts: {
       to: 0,
       velocity,
       dampingRatio: 0.86,
-      response: 0.32,
+      response: 0.34,
       onUpdate: (v) => applyY(v),
       onComplete: () => {
         activeSpring = null;
@@ -420,9 +686,9 @@ export function attachIosSheetDragDismiss(opts: {
   };
 
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || pointerId !== null) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest('input[type="range"], select, [data-no-sheet-drag]')) return;
+    if (target?.closest('input[type="range"], select, [data-no-sheet-drag], .orca-drag-handle')) return;
     const scrollEl = sheetEl.matches(scrollSelector)
       ? sheetEl
       : sheetEl.querySelector<HTMLElement>(scrollSelector);
@@ -431,6 +697,7 @@ export function attachIosSheetDragDismiss(opts: {
       if (scrollEl.scrollTop > 2) return;
       if (target?.closest("input, textarea") && document.activeElement === target) return;
     }
+    sheetEl.classList.remove("just-opened");
     if (activeSpring) {
       const live = activeSpring.cancel();
       activeSpring = null;
@@ -493,10 +760,15 @@ export function attachIosSheetDragDismiss(opts: {
     try {
       if (sheetEl.hasPointerCapture(e.pointerId)) sheetEl.releasePointerCapture(e.pointerId);
     } catch {}
-    const h = Math.max(1, sheetEl.clientHeight || 520);
+    const h = Math.max(1, sheetEl.clientHeight || 680);
     const { vy } = tracker.getVelocity();
     const projected = currentY + projectMomentum(vy, 0.992);
-    const wantsDismiss = currentY > 24 && (projected > h * 0.28 || vy > 600);
+    const isCancel = e.type === "pointercancel";
+    // Never dismiss on pointercancel; flick dismiss requires >= 44px downward pull
+    const wantsDismiss =
+      !isCancel &&
+      currentY >= 44 &&
+      (projected > h * 0.3 || (vy > 620 && projected > h * 0.25));
     if (wantsDismiss) {
       if (!onBeforeDismiss()) {
         springHome(-vy * 0.2);
@@ -507,7 +779,7 @@ export function attachIosSheetDragDismiss(opts: {
         to: h + 40,
         velocity: Math.max(vy, 300),
         dampingRatio: 1.0,
-        response: 0.26,
+        response: 0.28,
         onUpdate: (v) => applyY(v),
         onComplete: () => {
           activeSpring = null;
@@ -531,6 +803,97 @@ export function attachIosSheetDragDismiss(opts: {
     sheetEl.removeEventListener("pointerup", finish);
     sheetEl.removeEventListener("pointercancel", finish);
   };
+}
+
+export function attachIosMoreDragReorder(opts: {
+  primaryBox: HTMLElement | null;
+  overflowBox: HTMLElement | null;
+  onDrop: (dragId: IosRootTabId, targetZone: "primary" | "overflow", targetIndex: number) => void;
+}): void {
+  activeMoreDragCleanup?.();
+  activeMoreDragCleanup = null;
+  const { primaryBox, overflowBox, onDrop } = opts;
+  if (!primaryBox || !overflowBox) return;
+
+  const listeners: Array<() => void> = [];
+  const handles = document.querySelectorAll<HTMLElement>(".orca-drag-handle[data-drag-id]");
+
+  handles.forEach((handle) => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const dragId = handle.dataset.dragId as IosRootTabId | undefined;
+      if (!dragId || dragId === "messages") return;
+      const rowEl = handle.closest<HTMLElement>(".orca-more-row");
+      if (!rowEl) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rowRect = rowEl.getBoundingClientRect();
+      const offsetY = e.clientY - rowRect.top;
+      const ghost = rowEl.cloneNode(true) as HTMLElement;
+      ghost.classList.add("orca-drag-ghost");
+      ghost.style.width = `${rowRect.width}px`;
+      ghost.style.left = `${rowRect.left}px`;
+      ghost.style.top = `${rowRect.top}px`;
+      document.body.appendChild(ghost);
+
+      rowEl.classList.add("is-dragging");
+      let currentZone: "primary" | "overflow" =
+        handle.dataset.dragZone === "primary" ? "primary" : "overflow";
+      let currentIndex = Number(rowEl.dataset.moreIdx ?? 0);
+
+      const computeDropTarget = (clientY: number) => {
+        const pRect = primaryBox.getBoundingClientRect();
+        const oRect = overflowBox.getBoundingClientRect();
+        const midBoundary = (pRect.bottom + oRect.top) / 2;
+        const zone: "primary" | "overflow" = clientY <= midBoundary ? "primary" : "overflow";
+        const container = zone === "primary" ? primaryBox : overflowBox;
+        primaryBox.classList.toggle("drop-highlight", zone === "primary");
+        overflowBox.classList.toggle("drop-highlight", zone === "overflow");
+
+        const rows = Array.from(container.querySelectorAll<HTMLElement>(".orca-more-row"));
+        let idx = rows.length;
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i].getBoundingClientRect();
+          if (clientY < r.top + r.height / 2) {
+            idx = i;
+            break;
+          }
+        }
+        if (zone === "primary" && idx < 1) idx = 1;
+        currentZone = zone;
+        currentIndex = idx;
+      };
+
+      const onPointerMove = (ev: PointerEvent) => {
+        ev.preventDefault();
+        ghost.style.top = `${ev.clientY - offsetY}px`;
+        computeDropTarget(ev.clientY);
+      };
+
+      const finishDrag = (ev: PointerEvent) => {
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", finishDrag);
+        window.removeEventListener("pointercancel", finishDrag);
+        primaryBox.classList.remove("drop-highlight");
+        overflowBox.classList.remove("drop-highlight");
+        rowEl.classList.remove("is-dragging");
+        ghost.remove();
+        if (ev.type !== "pointercancel") {
+          onDrop(dragId, currentZone, currentIndex);
+        }
+      };
+
+      window.addEventListener("pointermove", onPointerMove, { passive: false });
+      window.addEventListener("pointerup", finishDrag);
+      window.addEventListener("pointercancel", finishDrag);
+    };
+
+    handle.addEventListener("pointerdown", onPointerDown);
+    listeners.push(() => handle.removeEventListener("pointerdown", onPointerDown));
+  });
+
+  activeMoreDragCleanup = () => listeners.forEach((fn) => fn());
 }
 
 export function bindIosScrollBehaviors(root: HTMLElement): void {

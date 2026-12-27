@@ -30,7 +30,9 @@
   --ios-sheet-backdrop: rgba(0, 0, 0, 0.36);
   --ios-font-scale: 1;
   --ios-row-py: 11px;
-  --ios-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+  /* Use explicit SF Pro + PingFang SC without leading -apple-system/system-ui
+   * so iOS 26 WKWebView never routes Han codepoints to LastResort before CSS fallback. */
+  --ios-font-sans: "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
   --ios-font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
 
   /* Align shared vars inside iOS */
@@ -79,6 +81,13 @@
   font-family: var(--ios-font-sans);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+}
+
+:root[data-platform="ios"] button,
+:root[data-platform="ios"] input,
+:root[data-platform="ios"] textarea,
+:root[data-platform="ios"] select {
+  font-family: var(--ios-font-sans);
 }
 
 :root[data-platform="ios"] *,
@@ -1082,10 +1091,26 @@
   font: 400 calc(15px * min(var(--ios-font-scale), 1.12))/1.2 var(--ios-font-sans);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px;
   text-align: left;
   cursor: pointer;
+}
+
+:root[data-platform="ios"] .wx-mobile .mobile-quick-item > svg,
+:root[data-platform="ios"] .wx-mobile .mobile-quick-item > .mobile-quick-logo {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  flex-shrink: 0;
+}
+
+:root[data-platform="ios"] .wx-mobile .mobile-quick-item > span:not(.mobile-quick-logo) {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 :root[data-platform="ios"] .ios-uimenu-item {
@@ -2221,4 +2246,977 @@
   min-height: 36px;
   border-radius: 10px;
   padding: 0 12px;
+}
+
+/* ============================================================================
+ * Orca v9 Upgrades: Navigation Stack, More Sheet, Account Profile,
+ * QQ Multi-Select Picker, Auto-Expanding Chat Composer, Chat Media & Tray
+ * ============================================================================ */
+
+:root[data-platform="ios"] .ios-pushed-page {
+  touch-action: pan-y;
+}
+
+:root[data-platform="ios"] .ios-pushed-page.is-swiping {
+  transition: none !important;
+  animation: none !important;
+}
+
+:root[data-platform="ios"] .ios-pushed-page.is-swiping-under {
+  transition: none !important;
+}
+
+:root[data-platform="ios"] .ios-pushed-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 91;
+  background: rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+}
+
+/* Deterministic z-index stacking for multi-level pushed overlays above direct/group chat */
+:root[data-platform="ios"] .ios-pushed-backdrop:has(+ #ios-chat-settings-page) { z-index: 103; }
+:root[data-platform="ios"] #ios-chat-settings-page { z-index: 104; }
+:root[data-platform="ios"] .ios-pushed-backdrop:has(+ #ios-chat-media-page) { z-index: 105; }
+:root[data-platform="ios"] #ios-chat-media-page { z-index: 106; }
+:root[data-platform="ios"] .ios-pushed-backdrop:has(+ #ios-account-profile-page) { z-index: 107; }
+:root[data-platform="ios"] #ios-account-profile-page { z-index: 108; }
+:root[data-platform="ios"] .ios-pushed-backdrop:has(+ #ios-multiselect-page) { z-index: 109; }
+:root[data-platform="ios"] #ios-multiselect-page { z-index: 110; }
+
+:root[data-platform="ios"] .ios-nav-btn.muted {
+  color: var(--ios-label-tertiary);
+  opacity: 0.65;
+}
+
+:root[data-platform="ios"] .ios-nav-pill-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: none;
+  background: var(--ios-tint);
+  color: #FFFFFF;
+  font: 600 calc(14px * min(var(--ios-font-scale, 1), 1.12))/1 var(--ios-font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:root[data-platform="ios"] .ios-nav-pill-btn:disabled {
+  background: var(--ios-bg-fill-tertiary);
+  color: var(--ios-label-tertiary);
+  cursor: default;
+}
+
+/* v9 Orca More Sheet (3-col header: 重置 | 更多 | 完成 + direct drag handles) */
+:root[data-platform="ios"] .v2-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: var(--ios-sheet-backdrop, rgba(0, 0, 0, 0.36));
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  animation: iosFadeIn 180ms ease;
+}
+
+@keyframes iosFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+:root[data-platform="ios"] .v2-sheet-panel {
+  position: relative;
+  width: 100%;
+  background: var(--ios-bg-grouped);
+  border-top-left-radius: 26px;
+  border-top-right-radius: 26px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.18);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+:root[data-platform="ios"] .v2-sheet-panel.just-opened {
+  animation: iosSheetUp 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+:root[data-platform="ios"] .v2-sheet-grabber-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 9px 0 4px;
+  flex-shrink: 0;
+  touch-action: none;
+}
+
+:root[data-platform="ios"] .v2-sheet-grabber {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ios-label-tertiary);
+  opacity: 0.65;
+}
+
+:root[data-platform="ios"] .v2-sheet-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 6px 16px 10px;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+:root[data-platform="ios"] .v2-sheet-title {
+  font-size: calc(17px * min(var(--ios-font-scale, 1), 1.15));
+  font-weight: 600;
+  color: var(--ios-label-primary);
+  text-align: center;
+}
+
+:root[data-platform="ios"] .v2-sheet-btn {
+  justify-self: start;
+  border: none;
+  background: transparent;
+  color: var(--ios-tint);
+  font: 500 calc(16px * min(var(--ios-font-scale, 1), 1.12))/1.2 var(--ios-font-sans);
+  padding: 6px 4px;
+  min-height: 34px;
+  cursor: pointer;
+}
+
+:root[data-platform="ios"] .v2-sheet-btn.right {
+  justify-self: end;
+  font-weight: 600;
+}
+
+:root[data-platform="ios"] .v2-sheet-btn.muted {
+  color: var(--ios-label-tertiary);
+}
+
+:root[data-platform="ios"] .orca-more-hint {
+  padding: 0 20px 10px;
+  font-size: calc(13px * min(var(--ios-font-scale, 1), 1.12));
+  color: var(--ios-label-secondary);
+  flex-shrink: 0;
+}
+
+:root[data-platform="ios"] .v2-sheet-scroll {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 0 calc(28px + env(safe-area-inset-bottom, 0px));
+}
+
+:root[data-platform="ios"] .orca-more-group {
+  border-radius: 16px;
+  transition: box-shadow 140ms ease, background-color 140ms ease;
+}
+
+:root[data-platform="ios"] .orca-more-group.drop-highlight {
+  box-shadow: 0 0 0 2px var(--ios-tint);
+}
+
+:root[data-platform="ios"] .orca-more-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 14px 0 6px;
+  background: var(--ios-bg-elevated);
+}
+
+:root[data-platform="ios"] .orca-more-row + .orca-more-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 52px;
+  right: 0;
+  height: 0.5px;
+  background: var(--ios-separator);
+}
+
+:root[data-platform="ios"] .orca-more-row.is-dragging {
+  opacity: 0.35;
+}
+
+:root[data-platform="ios"] .orca-more-row-tap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 8px 0 10px;
+  border: none;
+  background: transparent;
+  color: var(--ios-label-primary);
+  font: 500 calc(16px * min(var(--ios-font-scale, 1), 1.15))/1.3 var(--ios-font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+:root[data-platform="ios"] .orca-more-icon {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ios-label-secondary);
+  flex-shrink: 0;
+}
+
+:root[data-platform="ios"] .orca-more-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+:root[data-platform="ios"] .orca-more-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-platform="ios"] .more-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ios-label-tertiary);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+:root[data-platform="ios"] .orca-drag-handle {
+  width: 36px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ios-label-tertiary);
+  cursor: grab;
+  touch-action: none;
+  flex-shrink: 0;
+}
+
+:root[data-platform="ios"] .orca-drag-handle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.orca-drag-ghost {
+  position: fixed;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 14px 0 6px;
+  border-radius: 14px;
+  background: var(--ios-bg-elevated, #fff);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+  pointer-events: none;
+  opacity: 0.96;
+  transform: scale(1.02);
+}
+
+/* Root tab wrapper for promoted secondary pages */
+:root[data-platform="ios"] .ios-promoted-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--ios-bg-grouped);
+}
+
+/* v9 Contact Profile Page (QQ-Inspired Layout, Apple HIG Surface) */
+:root[data-platform="ios"] .profile-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: var(--ios-bg-elevated);
+  overflow: hidden;
+}
+
+:root[data-platform="ios"] .profile-hero.personalized {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--profile-accent, var(--ios-tint)) 14%, var(--ios-bg-elevated)) 0%,
+    var(--ios-bg-elevated) 72%
+  );
+}
+
+:root[data-platform="ios"] .profile-hero-watermark {
+  position: absolute;
+  right: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 82px;
+  height: 82px;
+  opacity: 0.08;
+  pointer-events: none;
+  object-fit: contain;
+}
+
+:root[data-platform="ios"] .profile-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--profile-accent, var(--ios-tint)) 15%, transparent);
+  color: var(--profile-accent, var(--ios-tint));
+}
+
+:root[data-platform="ios"] .profile-hero-avatar {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  font-weight: 700;
+  color: #FFFFFF;
+  background: var(--profile-accent, var(--ios-tint));
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+:root[data-platform="ios"] .profile-hero-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+:root[data-platform="ios"] .profile-hero-body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+}
+
+:root[data-platform="ios"] .profile-hero-name {
+  font-size: calc(19px * var(--ios-font-scale, 1));
+  font-weight: 600;
+  color: var(--ios-label-primary);
+  line-height: 1.28;
+  word-break: break-word;
+}
+
+:root[data-platform="ios"] .profile-hero-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: calc(13px * var(--ios-font-scale, 1));
+  color: var(--ios-label-secondary);
+}
+
+:root[data-platform="ios"] .profile-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+:root[data-platform="ios"] .profile-hero-email {
+  margin-top: 3px;
+  font-size: calc(12.5px * var(--ios-font-scale, 1));
+  color: var(--ios-label-tertiary);
+  word-break: break-all;
+}
+
+:root[data-platform="ios"] .profile-kv-row {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+:root[data-platform="ios"] .profile-kv-label {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding-top: 1px;
+}
+
+:root[data-platform="ios"] .profile-kv-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+}
+
+:root[data-platform="ios"] .profile-detail-wrap {
+  font-size: calc(14.5px * min(var(--ios-font-scale, 1), 1.12));
+  color: var(--ios-label-secondary);
+  line-height: 1.4;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  text-align: right;
+  max-width: 100%;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+:root[data-platform="ios"] .profile-quota-sub {
+  margin-top: 3px;
+  font-size: calc(13px * min(var(--ios-font-scale, 1), 1.12));
+  color: var(--ios-label-secondary);
+  line-height: 1.4;
+  white-space: normal;
+  word-break: break-word;
+}
+
+:root[data-platform="ios"] .profile-bottom-bar {
+  flex-shrink: 0;
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--ios-nav-glass, var(--ios-bg-elevated));
+  border-top: 0.5px solid var(--ios-separator);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+:root[data-platform="ios"] .profile-action-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+:root[data-platform="ios"] .profile-action-btn {
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: none;
+  font-size: calc(16px * min(var(--ios-font-scale, 1), 1.12));
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: opacity 140ms ease, transform 120ms ease;
+}
+
+:root[data-platform="ios"] .profile-action-btn svg {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  display: block;
+}
+
+:root[data-platform="ios"] .profile-action-btn span {
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+:root[data-platform="ios"] .profile-action-btn:active {
+  transform: scale(0.985);
+  opacity: 0.88;
+}
+
+:root[data-platform="ios"] .profile-msg-btn {
+  background: var(--ios-tint);
+  color: #FFFFFF;
+}
+
+/* v9 Segmented Control in Messages */
+:root[data-platform="ios"] .msg-seg-wrap {
+  padding: 2px 16px 10px;
+}
+
+:root[data-platform="ios"] .ios-segmented {
+  display: flex;
+  padding: 2.5px;
+  border-radius: 10px;
+  background: var(--ios-bg-fill-tertiary);
+  gap: 2px;
+}
+
+:root[data-platform="ios"] .ios-segmented button {
+  flex: 1;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ios-label-primary);
+  font: 500 calc(13.5px * min(var(--ios-font-scale, 1), 1.12))/1 var(--ios-font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+:root[data-platform="ios"] .ios-segmented button.active {
+  background: var(--ios-bg-elevated);
+  font-weight: 600;
+  box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.12);
+}
+
+:root[data-platform="ios"][data-theme="dark"] .ios-segmented button.active {
+  background: #3A3A3C;
+  box-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.36);
+}
+
+/* v9 QQ-style Multi-Select Contact Picker (Create Group & Broadcast) */
+:root[data-platform="ios"] .ios-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.75px solid var(--ios-label-tertiary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #FFFFFF;
+  background: transparent;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+:root[data-platform="ios"] .ios-check.checked {
+  background: var(--ios-tint);
+  border-color: var(--ios-tint);
+}
+
+:root[data-platform="ios"] .ios-check svg {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-platform="ios"] .cg-avatar-dot {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: #FFFFFF;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+:root[data-platform="ios"] .cg-avatar-dot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+:root[data-platform="ios"] .cg-preview-avatars {
+  display: flex;
+  align-items: center;
+}
+
+:root[data-platform="ios"] .cg-mini-av {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #FFFFFF;
+  border: 2px solid var(--ios-bg-elevated);
+  margin-left: -6px;
+}
+
+:root[data-platform="ios"] .cg-mini-av:first-child {
+  margin-left: 0;
+}
+
+:root[data-platform="ios"] .cg-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 16px 10px;
+}
+
+/* v9 Chat Auto-Expanding Input, Tray Panel, Inline Markdown, & Chat Media */
+:root[data-platform="ios"] .group-composer .group-input-row {
+  align-items: flex-end !important;
+}
+
+:root[data-platform="ios"] .group-composer .composer-input-box textarea.group-chat-input {
+  box-sizing: border-box !important;
+  min-height: 38px !important;
+  max-height: 136px !important;
+  padding: 8px 14px !important;
+  border-radius: 20px !important;
+  border: 0.5px solid var(--ios-separator) !important;
+  background: var(--ios-bg-elevated) !important;
+  color: var(--ios-label-primary) !important;
+  font: 400 calc(15.5px * var(--ios-font-scale, 1))/1.42 var(--ios-font-sans) !important;
+  outline: none !important;
+  box-shadow: none !important;
+  resize: none !important;
+  -webkit-appearance: none;
+}
+
+:root[data-platform="ios"] .group-composer .composer-input-box textarea.group-chat-input:focus {
+  border-color: var(--ios-tint) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+:root[data-platform="ios"] .chat-plus-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 0.5px solid var(--ios-separator);
+  background: var(--ios-bg-elevated);
+  color: var(--ios-label-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease;
+  margin-bottom: 2px;
+}
+
+:root[data-platform="ios"] .chat-plus-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+:root[data-platform="ios"] .chat-plus-btn.open {
+  transform: rotate(45deg);
+  background: var(--ios-bg-fill-tertiary);
+}
+
+:root[data-platform="ios"] .chat-tray-panel {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px 6px;
+  padding: 14px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--ios-bg-grouped);
+  border-top: 0.5px solid var(--ios-separator);
+}
+
+:root[data-platform="ios"] .chat-tray-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+
+:root[data-platform="ios"] .chat-tray-item:active .chat-tray-icon {
+  transform: scale(0.94);
+  background: var(--ios-bg-fill-tertiary);
+}
+
+:root[data-platform="ios"] .chat-tray-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--ios-bg-elevated);
+  color: var(--ios-label-primary);
+  border: 0.5px solid var(--ios-separator);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+:root[data-platform="ios"] .chat-tray-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+:root[data-platform="ios"] .chat-tray-label {
+  font-size: calc(12px * min(var(--ios-font-scale, 1), 1.12));
+  color: var(--ios-label-secondary);
+  white-space: nowrap;
+}
+
+:root[data-platform="ios"] .chat-inline-code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.9em;
+  background: var(--ios-bg-fill-tertiary);
+  color: var(--ios-label-primary);
+}
+
+:root[data-platform="ios"] .chat-nav-profile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  color: var(--ios-label-primary);
+  font: 600 calc(15.5px * min(var(--ios-font-scale, 1), 1.12))/1.2 var(--ios-font-sans);
+  cursor: pointer;
+  max-width: 100%;
+  padding: 4px 6px;
+  border-radius: 999px;
+}
+
+:root[data-platform="ios"] .chat-nav-profile-btn:active {
+  background: var(--ios-bg-fill-quaternary);
+}
+
+:root[data-platform="ios"] .chat-nav-mini-av {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #FFFFFF;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+:root[data-platform="ios"] .chat-nav-mini-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+:root[data-platform="ios"] .chat-nav-profile-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-platform="ios"] .chat-media-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 4px;
+}
+
+:root[data-platform="ios"] .chat-media-mini {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: cover;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: #FFFFFF;
+  background: var(--ios-tint);
+}
+
+:root[data-platform="ios"] .chat-media-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 0 16px 24px;
+}
+
+:root[data-platform="ios"] .chat-media-tile {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  border: 0.5px solid var(--ios-separator);
+  overflow: hidden;
+  background: var(--ios-bg-fill-tertiary);
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+:root[data-platform="ios"] .chat-media-tile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+:root[data-platform="ios"] .chat-media-tile-name {
+  position: relative;
+  z-index: 1;
+  padding: 4px 6px;
+  font-size: 10.5px;
+  color: #FFFFFF;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.58));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+:root[data-platform="ios"] .chat-file-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--ios-tint);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+:root[data-platform="ios"] .ios-row-icon.mono {
+  background: var(--ios-bg-fill-tertiary) !important;
+  color: var(--ios-label-primary) !important;
+  width: 28px;
+  height: 28px;
+  border-radius: 7.5px;
+}
+
+:root[data-platform="ios"] .ios-row-icon.mono svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* iOS Settings Root Profile Card (v9) */
+:root[data-platform="ios"] .ios-me-profile {
+  width: 100%;
+  border: none;
+  border-radius: 16px;
+  background: var(--ios-bg-elevated);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+:root[data-platform="ios"] .ios-group .ios-row:first-child {
+  border-top-left-radius: 14px;
+  border-top-right-radius: 14px;
+}
+
+:root[data-platform="ios"] .ios-group .ios-row:last-child {
+  border-bottom-left-radius: 14px;
+  border-bottom-right-radius: 14px;
+}
+
+:root[data-platform="ios"] .wx-mobile .empty-list {
+  padding: 36px 24px;
+  gap: 10px;
+}
+
+:root[data-platform="ios"] .wx-mobile .im-empty-actions {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 8px;
+}
+
+:root[data-platform="ios"] .wx-mobile .im-empty-actions .btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font-size: calc(15px * min(var(--ios-font-scale, 1), 1.1));
+}
+
+/* Beat .wx-mobile > *:not(...) (0,5,0) so full-screen pushed overlays & sheets stay fixed */
+:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 91 !important;
+}
+
+:root[data-platform="ios"] .wx-mobile > .ios-pushed-page {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 92 !important;
+}
+
+:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-chat-settings-page) { z-index: 103 !important; }
+:root[data-platform="ios"] .wx-mobile > #ios-chat-settings-page { z-index: 104 !important; }
+:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-chat-media-page) { z-index: 105 !important; }
+:root[data-platform="ios"] .wx-mobile > #ios-chat-media-page { z-index: 106 !important; }
+:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-account-profile-page) { z-index: 107 !important; }
+:root[data-platform="ios"] .wx-mobile > #ios-account-profile-page { z-index: 108 !important; }
+:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-multiselect-page) { z-index: 109 !important; }
+:root[data-platform="ios"] .wx-mobile > #ios-multiselect-page { z-index: 110 !important; }
+
+:root[data-platform="ios"] .wx-mobile > .v2-sheet-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 120 !important;
+}
+
+:root[data-platform="ios"] .v2-sheet-panel.orca-more-sheet {
+  height: 91%;
+  max-height: 92%;
+}
+
+/* CSP-safe styles (Tauri style-src nonce ignores 'unsafe-inline' on style attributes) */
+:root[data-platform="ios"] .ios-pushed-page .appearance-swatch {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0;
+}
+
+:root[data-platform="ios"] .ios-pushed-page .appearance-swatch[data-appearance-accent="#6d28d9"] { background: #6d28d9; }
+:root[data-platform="ios"] .ios-pushed-page .appearance-swatch[data-appearance-accent="#2563eb"] { background: #2563eb; }
+:root[data-platform="ios"] .ios-pushed-page .appearance-swatch[data-appearance-accent="#0891b2"] { background: #0891b2; }
+:root[data-platform="ios"] .ios-pushed-page .appearance-swatch[data-appearance-accent="#10b981"] { background: #10b981; }
+:root[data-platform="ios"] .ios-pushed-page .appearance-swatch[data-appearance-accent="#f97316"] { background: #f97316; }
+:root[data-platform="ios"] .ios-pushed-page .appearance-swatch[data-appearance-accent="#ec4899"] { background: #ec4899; }
+:root[data-platform="ios"] .ios-pushed-page .appearance-swatch[data-appearance-accent="#64748b"] { background: #64748b; }
+
+:root[data-platform="ios"] .ios-ic-indigo { background: #5856D6; }
+:root[data-platform="ios"] .ios-ic-blue { background: #007AFF; }
+:root[data-platform="ios"] .ios-ic-teal { background: #0D9488; }
+:root[data-platform="ios"] .ios-ic-purple { background: #5E5CE6; }
+:root[data-platform="ios"] .ios-ic-green { background: #34C759; }
+:root[data-platform="ios"] .ios-ic-orange { background: #FF9500; }
+
+:root[data-platform="ios"] .cg-avatar-dot,
+:root[data-platform="ios"] .cg-mini-av {
+  background: var(--ios-tint);
+}
+
+:root[data-platform="ios"] .profile-status-dot.ok { background: var(--ios-green); }
+:root[data-platform="ios"] .profile-status-dot.warn { background: var(--ios-orange); }
+:root[data-platform="ios"] .profile-status-dot.err { background: var(--ios-red); }
+
+:root[data-platform="ios"] .ios-ms-input-card {
+  padding: 10px 14px;
+}
+
+:root[data-platform="ios"] .ios-pushed-page .ios-ms-borderless-field {
+  width: 100%;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  font-size: calc(15.5px * var(--ios-font-scale, 1));
+  color: var(--ios-label-primary);
+  padding: 2px 0;
+}
+
+:root[data-platform="ios"] .ios-me-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

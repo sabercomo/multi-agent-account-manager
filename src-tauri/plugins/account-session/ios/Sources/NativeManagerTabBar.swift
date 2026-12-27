@@ -5,7 +5,25 @@ import WebKit
 /// The webview and Tauri business state never move or get recreated.
 final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarControllerDelegate {
   private static let handler = "maamNativeTabs"
-  private let routes = ["messages", "contacts", "me"]
+  private static let allowedTabIds: Set<String> = [
+    "messages",
+    "contacts",
+    "me",
+    "notes",
+    "prompt-templates",
+    "account-groups",
+    "proxy-pool",
+  ]
+  private static let defaultPrimaryIds = ["messages", "contacts", "me"]
+
+  private struct TabSpec: Equatable {
+    let id: String
+    let title: String
+    let symbol: String
+    let badge: String?
+  }
+
+  private var tabIds: [String] = ["messages", "contacts", "me", "more"]
   private weak var webView: WKWebView?
   private weak var controller: Tabs?
   private weak var overlay: Passthrough?
@@ -73,7 +91,105 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     keyboardVisible = false
   }
 
-  private func install(english: Bool, selectedIndex: Int, dark: Bool) -> Tabs? {
+  private static func defaultSymbol(for id: String) -> String {
+    switch id {
+    case "messages": return "message"
+    case "contacts": return "person.crop.circle"
+    case "me": return "gearshape"
+    case "notes": return "doc.text"
+    case "prompt-templates": return "sparkles"
+    case "account-groups": return "folder"
+    case "proxy-pool": return "globe"
+    case "more": return "ellipsis"
+    default: return "circle"
+    }
+  }
+
+  private static func defaultTitle(for id: String, english: Bool) -> String {
+    switch id {
+    case "messages": return english ? "Messages" : "消息"
+    case "contacts": return english ? "Contacts" : "联系人"
+    case "me": return english ? "Settings" : "设置"
+    case "notes": return english ? "Notes" : "笔记"
+    case "prompt-templates": return english ? "Templates" : "模板"
+    case "account-groups": return english ? "Groups" : "分组"
+    case "proxy-pool": return english ? "Proxies" : "代理池"
+    case "more": return english ? "More" : "更多"
+    default: return id
+    }
+  }
+
+  private static func makeViewController(for spec: TabSpec, tag: Int) -> UIViewController {
+    let page = UIViewController()
+    page.view.backgroundColor = .clear
+    let image = UIImage(systemName: spec.symbol) ?? UIImage(systemName: defaultSymbol(for: spec.id))
+    let item = UITabBarItem(title: spec.title, image: image, tag: tag)
+    item.badgeValue = spec.badge
+    page.tabBarItem = item
+    return page
+  }
+
+  private func parseSpecs(from state: [String: Any], english: Bool) -> [TabSpec] {
+    let unread = max(0, min(9999, state["unread"] as? Int ?? 0))
+    let unreadBadge: String? = unread > 0
+      ? (unread > 99 ? "99+" : String(unread))
+      : ((state["authWarning"] as? Bool ?? false) ? "!" : nil)
+    let updateBadge: String? = (state["hasUpdate"] as? Bool ?? false) ? "•" : nil
+
+    var primarySpecs: [TabSpec] = []
+    var seen = Set<String>()
+    if let rawTabs = state["tabs"] as? [[String: Any]], !rawTabs.isEmpty {
+      for raw in rawTabs {
+        guard let id = raw["id"] as? String,
+              Self.allowedTabIds.contains(id),
+              !seen.contains(id) else { continue }
+        seen.insert(id)
+        let title = (raw["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedTitle = (title?.isEmpty == false ? title! : Self.defaultTitle(for: id, english: english))
+        let rawBadge = raw["badge"] as? String
+        let badge: String?
+        if let rawBadge, !rawBadge.isEmpty {
+          badge = String(rawBadge.prefix(4))
+        } else if id == "messages" {
+          badge = unreadBadge
+        } else if id == "me" {
+          badge = updateBadge
+        } else {
+          badge = nil
+        }
+        primarySpecs.append(TabSpec(
+          id: id,
+          title: resolvedTitle,
+          symbol: Self.defaultSymbol(for: id),
+          badge: badge
+        ))
+        if primarySpecs.count >= 4 { break }
+      }
+    }
+
+    if primarySpecs.isEmpty {
+      primarySpecs = Self.defaultPrimaryIds.map { id in
+        TabSpec(
+          id: id,
+          title: Self.defaultTitle(for: id, english: english),
+          symbol: Self.defaultSymbol(for: id),
+          badge: id == "messages" ? unreadBadge : (id == "me" ? updateBadge : nil)
+        )
+      }
+    }
+
+    let moreTitleRaw = (state["moreTitle"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let moreTitle = (moreTitleRaw?.isEmpty == false ? moreTitleRaw! : Self.defaultTitle(for: "more", english: english))
+    primarySpecs.append(TabSpec(
+      id: "more",
+      title: moreTitle,
+      symbol: Self.defaultSymbol(for: "more"),
+      badge: nil
+    ))
+    return primarySpecs
+  }
+
+  private func install(specs: [TabSpec], selectedIndex: Int, dark: Bool) -> Tabs? {
     if let controller { return controller }
     guard let webView, let container = webView.superview else { return nil }
     var responder: UIResponder? = container
@@ -90,15 +206,12 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     if #available(iOS 17.0, *) {
       tabs.traitOverrides.horizontalSizeClass = .compact
     }
-    let titles = english ? ["Messages", "Contacts", "Me"] : ["消息", "联系人", "我"]
     tabs.overrideUserInterfaceStyle = dark ? .dark : .light
-    tabs.viewControllers = ["message", "person.crop.circle", "person"].enumerated().map { index, symbol in
-      let page = UIViewController()
-      page.view.backgroundColor = .clear
-      page.tabBarItem = UITabBarItem(title: titles[index], image: UIImage(systemName: symbol), tag: index)
-      return page
+    tabIds = specs.map(\.id)
+    tabs.viewControllers = specs.enumerated().map { index, spec in
+      Self.makeViewController(for: spec, tag: index)
     }
-    tabs.selectedIndex = selectedIndex
+    tabs.selectedIndex = max(0, min(selectedIndex, max(0, specs.count - 2)))
     tabs.view.backgroundColor = .clear
     let layer = Passthrough()
     layer.tabs = tabs
@@ -137,24 +250,32 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
 
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
     guard isLocalManager(message), let state = message.body as? [String: Any],
-          let route = state["route"] as? String, let index = routes.firstIndex(of: route),
+          let route = state["route"] as? String,
           let visible = state["visible"] as? Bool else { return }
     let english = state["english"] as? Bool ?? false
     let dark = state["dark"] as? Bool ?? false
-    guard let tabs = install(english: english, selectedIndex: index, dark: dark) else { return }
+    let specs = parseSpecs(from: state, english: english)
+    let nextIds = specs.map(\.id)
+    let selectedIndex = nextIds.firstIndex(of: route) ?? 0
+    guard let tabs = install(specs: specs, selectedIndex: selectedIndex, dark: dark) else { return }
     requestedVisible = visible
-    let titles = english ? ["Messages", "Contacts", "Me"] : ["消息", "联系人", "我"]
-    for (index, item) in (tabs.tabBar.items ?? []).enumerated() where index < titles.count {
-      if item.title != titles[index] { item.title = titles[index] }
+
+    if tabIds != nextIds {
+      tabIds = nextIds
+      tabs.viewControllers = specs.enumerated().map { index, spec in
+        Self.makeViewController(for: spec, tag: index)
+      }
+    } else {
+      for (index, item) in (tabs.tabBar.items ?? []).enumerated() where index < specs.count {
+        let spec = specs[index]
+        if item.title != spec.title { item.title = spec.title }
+        if item.badgeValue != spec.badge { item.badgeValue = spec.badge }
+      }
     }
-    let unread = max(0, min(9999, state["unread"] as? Int ?? 0))
-    let unreadBadge: String? = unread > 0 ? (unread > 99 ? "99+" : String(unread)) : ((state["authWarning"] as? Bool ?? false) ? "!" : nil)
-    let updateBadge: String? = (state["hasUpdate"] as? Bool ?? false) ? "•" : nil
-    if let item = tabs.tabBar.items?[0], item.badgeValue != unreadBadge { item.badgeValue = unreadBadge }
-    if let item = tabs.tabBar.items?[2], item.badgeValue != updateBadge { item.badgeValue = updateBadge }
     let style: UIUserInterfaceStyle = dark ? .dark : .light
     if tabs.overrideUserInterfaceStyle != style { tabs.overrideUserInterfaceStyle = style }
-    if tabs.selectedIndex != index { tabs.selectedIndex = index }
+    let clampedIndex = max(0, min(selectedIndex, max(0, nextIds.count - 2)))
+    if tabs.selectedIndex != clampedIndex { tabs.selectedIndex = clampedIndex }
     applyVisibility(forceReport: true)
   }
 
@@ -182,9 +303,22 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     webView.evaluateJavaScript("window.__maamNativeTabLayout?.(\(value))")
   }
 
+  func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
+    guard requestedVisible, !keyboardVisible,
+          let index = tabBarController.viewControllers?.firstIndex(of: viewController),
+          tabIds.indices.contains(index) else { return false }
+    let route = tabIds[index]
+    if route == "more" {
+      webView?.evaluateJavaScript("window.__maamNativeTabSelected?.('more')")
+      return false
+    }
+    return true
+  }
+
   func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
-    guard requestedVisible, !keyboardVisible, routes.indices.contains(tabBarController.selectedIndex) else { return }
-    let route = routes[tabBarController.selectedIndex]
+    guard requestedVisible, !keyboardVisible, tabIds.indices.contains(tabBarController.selectedIndex) else { return }
+    let route = tabIds[tabBarController.selectedIndex]
+    guard route != "more", Self.allowedTabIds.contains(route) else { return }
     webView?.evaluateJavaScript("window.__maamNativeTabSelected?.('\(route)')")
   }
 }

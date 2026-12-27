@@ -53,17 +53,38 @@ if (typeof window !== "undefined") {
 import "./styles.css";
 import "./ios_redesign.css";
 import {
+  IOS_DEFAULT_OVERFLOW_TABS,
+  IOS_DEFAULT_PRIMARY_TABS,
   IOS_FONT_PRESETS,
   IOS_ICONS,
+  type IosRootTabId,
   applyIosFontScale,
+  applyIosMoreDragDrop,
   attachIosEdgeSwipeBack,
+  attachIosMoreDragReorder,
   attachIosSheetDragDismiss,
+  autoResizeChatInput,
   bindIosScrollBehaviors,
   detachIosGestures,
+  getIosTabMeta,
   isIosPlatform,
+  loadIosPersonalizedProfile,
+  loadIosTabLayout,
   renderIosActionSheet,
   renderIosNavbar,
+  saveIosPersonalizedProfile,
+  saveIosTabLayout,
 } from "./ios_redesign";
+import {
+  type IosMultiSelectState,
+  renderIosAccountProfilePage,
+  renderIosChatMediaPage,
+  renderIosChatSettingsPage,
+  renderIosChatTrayPanel,
+  renderIosMoreSheet,
+  renderIosMultiSelectPage,
+  renderIosPromotedRootTab,
+} from "./ios_v9_views";
 import {
   attachLiquidLens,
   animateModalMorphClose,
@@ -3163,6 +3184,46 @@ let viewMode: "provider" | "groups" = "provider";
 let mobileGroupListOpen = false;
 type MobileTab = "messages" | "contacts" | "me";
 let mobileTab: MobileTab = "messages";
+let iosActiveRootTab: IosRootTabId = "messages";
+let iosTabLayoutLoaded = false;
+let iosTabPrimary: IosRootTabId[] = [...IOS_DEFAULT_PRIMARY_TABS];
+let iosTabOverflow: IosRootTabId[] = [...IOS_DEFAULT_OVERFLOW_TABS];
+let iosMoreSheetOpen = false;
+let iosMoreSheetJustOpened = false;
+let iosContactsAddMenuOpen = false;
+let iosPersonalizedProfile = loadIosPersonalizedProfile();
+let iosProfileAccountKey: { providerId: ProviderId; uuid: string } | null = null;
+let iosMultiSelectPage: IosMultiSelectState | null = null;
+let iosChatTrayOpen = false;
+let iosChatSettingsOpen: { mode: "direct" | "group"; key: string } | null = null;
+let iosChatMediaPage: { mode: "direct" | "group"; key: string; tab: "images" | "files" } | null = null;
+
+function ensureIosTabLayoutLoaded(supportsProxy: boolean): void {
+  if (!iosTabLayoutLoaded) {
+    const loaded = loadIosTabLayout(supportsProxy);
+    iosTabPrimary = loaded.primary;
+    iosTabOverflow = loaded.overflow;
+    iosTabLayoutLoaded = true;
+    return;
+  }
+  if (!supportsProxy) {
+    iosTabPrimary = iosTabPrimary.filter((id) => id !== "proxy-pool");
+    iosTabOverflow = iosTabOverflow.filter((id) => id !== "proxy-pool");
+    if (iosActiveRootTab === "proxy-pool") iosActiveRootTab = "messages";
+  }
+}
+
+function hasIosOverlayOpen(): boolean {
+  return Boolean(
+    iosAboutOpen ||
+      iosMoreSheetOpen ||
+      iosProfileAccountKey ||
+      iosMultiSelectPage ||
+      iosChatSettingsOpen ||
+      iosChatMediaPage
+  );
+}
+
 // The iOS native tab controller is optional: old builds and non-iOS clients
 // retain the existing HTML bar until the native host has acknowledged it.
 type NativeTabWindow = Window & {
@@ -3180,10 +3241,37 @@ nativeTabWindow.__maamNativeTabLayout = (visible, inset) => {
   html.style.setProperty("--native-ios-tab-inset", `${Math.max(0, inset / zoom)}px`);
 };
 nativeTabWindow.__maamNativeTabSelected = (route) => {
-  if (snapshot?.platform !== "ios" || modal.kind !== "none" || iosAboutOpen) return;
-  if (route !== "messages" && route !== "contacts" && route !== "me") return;
-  // Dispatch through the existing mobile router; retain its reset semantics.
-  document.querySelector<HTMLElement>(`[data-mobile-tab="${route}"]`)?.click();
+  if (snapshot?.platform !== "ios" || modal.kind !== "none" || hasIosOverlayOpen()) return;
+  if (route === "more") {
+    mobileQuickMenuOpen = false;
+    iosContactsAddMenuOpen = false;
+    iosMsgFilterMenuOpen = false;
+    iosMoreSheetOpen = true;
+    iosMoreSheetJustOpened = true;
+    render();
+    return;
+  }
+  const validIds: IosRootTabId[] = [
+    "messages",
+    "contacts",
+    "me",
+    "notes",
+    "prompt-templates",
+    "account-groups",
+    "proxy-pool",
+  ];
+  if (!validIds.includes(route as IosRootTabId)) return;
+  const nextId = route as IosRootTabId;
+  iosActiveRootTab = nextId;
+  if (nextId === "messages" || nextId === "contacts" || nextId === "me") {
+    mobileTab = nextId;
+  }
+  mobileQuickMenuOpen = false;
+  iosContactsAddMenuOpen = false;
+  iosMsgFilterMenuOpen = false;
+  mobileGroupToolsOpen = false;
+  mobileGroupListOpen = true;
+  render();
 };
 let iosMsgBucket: "all" | "unread" | "group" = "all";
 let iosMsgFilterMenuOpen = false;
@@ -12581,7 +12669,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           ? t("含代理池 · 已选 {0}/{1} 账号", selectedSyncAccounts, totalSyncAccounts)
           : t("已选 {0}/{1} 账号 · 不含代理", selectedSyncAccounts, totalSyncAccounts);
       const pageMeta: Record<IosSyncPage, { title: string; back: string }> = {
-        overview: { title: t("同步与备份"), back: t("我") },
+        overview: { title: t("同步与备份"), back: t("设置") },
         scope: { title: t("同步范围与内容"), back: t("同步") },
         self_hosted: { title: t("自建实时同步"), back: t("同步") },
         webdav: { title: t("WebDAV 私有云"), back: t("同步") },
@@ -12622,7 +12710,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="ios-section-header"><span>${tHtml("同步范围与内容")}</span></div>
           <div class="ios-group">
             <button class="ios-row" type="button" data-ios-sync-nav="scope" ${busyAny ? "disabled" : ""}>
-              <span class="ios-row-icon" style="background:#5856D6">${IOS_ICONS.sliders}</span>
+              <span class="ios-row-icon ios-ic-indigo">${IOS_ICONS.sliders}</span>
               <span class="ios-row-body">
                 <span class="ios-row-title">${tHtml("同步范围与内容")}</span>
                 <span class="ios-row-sub">${escapeHtml(scopeSummary)}</span>
@@ -12635,7 +12723,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="ios-section-header"><span>${tHtml("云端同步服务")}</span></div>
           <div class="ios-group">
             <button class="ios-row" type="button" data-ios-sync-nav="self_hosted" ${busyAny ? "disabled" : ""}>
-              <span class="ios-row-icon" style="background:#007AFF">${IOS_ICONS.server}</span>
+              <span class="ios-row-icon ios-ic-blue">${IOS_ICONS.server}</span>
               <span class="ios-row-body">
                 <span class="ios-row-title">${tHtml("自建实时同步")}</span>
                 <span class="ios-row-sub">${tHtml("Docker / Cloudflare · WebSocket 实时推拉")}</span>
@@ -12644,7 +12732,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               ${IOS_ICONS.chevron}
             </button>
             <button class="ios-row" type="button" data-ios-sync-nav="webdav" ${busyAny ? "disabled" : ""}>
-              <span class="ios-row-icon" style="background:#0D9488">${IOS_ICONS.cloudDrive}</span>
+              <span class="ios-row-icon ios-ic-teal">${IOS_ICONS.cloudDrive}</span>
               <span class="ios-row-body">
                 <span class="ios-row-title">${tHtml("WebDAV 私有云")}</span>
                 <span class="ios-row-sub">${tHtml("加密上传 · 定时自动推送 · 增量合并")}</span>
@@ -12655,7 +12743,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             ${
               showOfficial
                 ? `<button class="ios-row" type="button" data-ios-sync-nav="official" ${busyAny ? "disabled" : ""}>
-                    <span class="ios-row-icon" style="background:#5E5CE6">${IOS_ICONS.cloud}</span>
+                    <span class="ios-row-icon ios-ic-purple">${IOS_ICONS.cloud}</span>
                     <span class="ios-row-body">
                       <span class="ios-row-title">${tHtml("官方云同步")}</span>
                       <span class="ios-row-sub">${escapeHtml(state.cloudAccount?.username || "")} · ${tHtml("托管多端实时同步")}</span>
@@ -12676,7 +12764,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="ios-section-header"><span>${tHtml("点对点与文件备份")}</span></div>
           <div class="ios-group">
             <button class="ios-row" type="button" data-ios-sync-nav="lan" ${busyAny ? "disabled" : ""}>
-              <span class="ios-row-icon" style="background:#34C759">${IOS_ICONS.wifi}</span>
+              <span class="ios-row-icon ios-ic-green">${IOS_ICONS.wifi}</span>
               <span class="ios-row-body">
                 <span class="ios-row-title">${tHtml("局域网点对点临时同步")}</span>
                 <span class="ios-row-sub">${tHtml("PIN + 二维码直传 · 3 分钟 / 最多 3 次拉取自动关闭")}</span>
@@ -12685,7 +12773,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               ${IOS_ICONS.chevron}
             </button>
             <button class="ios-row" type="button" data-ios-sync-nav="file" ${busyAny ? "disabled" : ""}>
-              <span class="ios-row-icon" style="background:#FF9500">${IOS_ICONS.fileLock}</span>
+              <span class="ios-row-icon ios-ic-orange">${IOS_ICONS.fileLock}</span>
               <span class="ios-row-body">
                 <span class="ios-row-title">${tHtml(".maam 加密文件备份")}</span>
                 <span class="ios-row-sub">${tHtml("口令导出文件或密文 · 本地校验与合并导入")}</span>
@@ -14041,6 +14129,18 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         activeTab === "appearance"
           ? `${tabBodyHtml}
             <div class="ios-section" style="margin:12px 0 0">
+              <div class="ios-section-header"><span>${tHtml("联系人资料")}</span></div>
+              <div class="ios-group">
+                <div class="ios-row static no-icon">
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">${tHtml("AI 联系人资料个性化显示")}</div>
+                    <div class="ios-row-sub">${tHtml("使用账号既有平台色调与标识增强资料页顶部视觉")}</div>
+                  </div>
+                  <button id="ios-personalized-profile-toggle" class="ios-switch ${iosPersonalizedProfile ? "on" : ""}" role="switch" aria-checked="${iosPersonalizedProfile}" type="button"></button>
+                </div>
+              </div>
+            </div>
+            <div class="ios-section" style="margin:12px 0 0">
               <div class="ios-section-header"><span>${tHtml("动态字体大小（Dynamic Type）")}</span></div>
               <div class="ios-group">
                 ${IOS_FONT_PRESETS.map((f) => {
@@ -14059,9 +14159,9 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               <div class="ios-section" style="margin:12px 0 0">
                 <div class="ios-section-header"><span>${tHtml("iOS VPN 共存提示")}</span></div>
                 <div class="ios-info-card">
-                  <span class="ios-info-icon" style="background:#5856D6">${IOS_ICONS.shield}</span>
+                  <span class="ios-info-icon ios-ic-indigo">${IOS_ICONS.shield}</span>
                   <div>
-                    <strong>${tHtml("系统 VPN 单隧道限制：")}</strong>${tHtml("iOS 沙盒不支持绕过第三方系统 VPN；如需叠号代理分流，请在「我 → 代理池」管理应用内节点，或在系统代理软件中为叠号设置分流规则。")}
+                    <strong>${tHtml("系统 VPN 单隧道限制：")}</strong>${tHtml("iOS 沙盒不支持绕过第三方系统 VPN；如需叠号代理分流，请在「设置 → 代理池」管理应用内节点，或在系统代理软件中为叠号设置分流规则。")}
                   </div>
                 </div>
               </div>`
@@ -14071,7 +14171,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="ios-pushed-page" id="ios-settings-page">
             ${renderIosNavbar({
               title: activeTabObj.label,
-              backLabel: t("我"),
+              backLabel: t("设置"),
               backId: "settings-close-x-btn",
               rightHtml: `<button id="modal-confirm-btn" class="ios-nav-btn bold" type="button" ${saving ? "disabled" : ""}>${saving ? t("保存中...") : t("保存")}</button>`,
               inlineFixed: true,
@@ -15434,7 +15534,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="ios-pushed-page" id="ios-proxy-pool-page" data-ios-proxy-dirty="${isDirty ? "1" : "0"}">
             ${renderIosNavbar({
               title: isDirty ? t("代理池 · 未保存") : ppModal.createOnly ? t("新建代理池") : t("代理池"),
-              backLabel: t("我"),
+              backLabel: t("设置"),
               backId: "ios-proxy-back-btn",
               rightHtml: `<button id="modal-confirm-btn" class="ios-nav-btn bold" type="button" ${saving ? "disabled" : ""} style="${isDirty || ppModal.createOnly ? "" : "opacity:0.65"}">${saving ? t("保存中...") : t("保存")}</button>`,
               inlineFixed: true,
@@ -15494,7 +15594,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   </label>
                 </div>
                 <div class="ios-info-card" style="margin-top:10px">
-                  <span class="ios-info-icon" style="background:#5856D6">${IOS_ICONS.shield}</span>
+                  <span class="ios-info-icon ios-ic-indigo">${IOS_ICONS.shield}</span>
                   <div>${tHtml("iOS 沙盒不支持绕过第三方系统 VPN，请在系统代理软件中将叠号设为分流直连。")}</div>
                 </div>
               </div>
@@ -17533,6 +17633,32 @@ function renderConflictsHtml(state: ManagerSnapshot): string {
 }
 
 function renderMobileQuickMenu(state: ManagerSnapshot): string {
+  if (isIosPlatform(state.platform)) {
+    // On iOS Messages tab: strictly TWO actions (发起群聊, 一键群发).
+    // On iOS Contacts tab: strictly add-account options only.
+    if (iosContactsAddMenuOpen) {
+      const enabledProviders = state.providers.filter((p) => p.enabled);
+      return `
+        <div id="ios-contacts-add-backdrop" class="mobile-quick-backdrop"></div>
+        <div class="mobile-quick-menu" role="menu">
+          ${enabledProviders
+            .map((p) => {
+              const unsupported = isUnsupportedProvider(p);
+              return `<button class="mobile-quick-item ${unsupported ? "is-unsupported" : ""}" data-quick-add-provider="${escapeHtml(p.id)}" ${unsupported ? `title="${tHtml("暂未支持")}" disabled aria-disabled="true"` : ""} type="button">${renderProviderLogo(p, "mobile-quick-logo")}<span>${tHtml("新增 {0} 账号", escapeHtml(localizeProviderShortName(p)))}</span></button>`;
+            })
+            .join("")}
+        </div>
+      `;
+    }
+    if (!mobileQuickMenuOpen) return "";
+    return `
+      <div id="mobile-quick-backdrop" class="mobile-quick-backdrop"></div>
+      <div class="mobile-quick-menu" role="menu">
+        <button class="mobile-quick-item" data-quick-action="ios-create-group" type="button">${IOS_ICONS.users}<span>${tHtml("发起群聊")}</span></button>
+        <button class="mobile-quick-item" data-quick-action="ios-broadcast" type="button">${IOS_ICONS.megaphone}<span>${tHtml("一键群发")}</span></button>
+      </div>
+    `;
+  }
   if (!mobileQuickMenuOpen) return "";
   const enabledProviders = state.providers.filter((p) => p.enabled);
   return `
@@ -17639,7 +17765,7 @@ function renderIosAboutPage(state: ManagerSnapshot): string {
     <div id="ios-about-page" class="ios-pushed-page" role="dialog" aria-modal="true" aria-label="${tHtml("关于叠号")}">
       ${renderIosNavbar({
         title: t("关于叠号"),
-        backLabel: t("我"),
+        backLabel: t("设置"),
         backId: "ios-about-back-btn",
         inlineFixed: true,
       })}
@@ -18027,7 +18153,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
         <div class="empty-list">
           <div class="empty-icon-circle">${ICON_GROUP}</div>
           <div>${q ? t("未找到匹配的对话或聊天记录") : t("暂无对话与账号")}</div>
-          <div>${q ? t("换个关键词试试") : t("点击右上角 + 新增 AI 账号或发起多账号群聊")}</div>
+          <div>${q ? t("换个关键词试试") : onIos ? t("点击右上角 + 发起群聊或一键群发") : t("点击右上角 + 新增 AI 账号或发起多账号群聊")}</div>
           <div class="im-empty-actions">
             <button id="mobile-goto-contacts-btn" class="btn" type="button">${tHtml("前往联系人")}</button>
             <button id="create-group-btn" class="btn primary" type="button">${tHtml("+ 发起群聊")}</button>
@@ -18070,10 +18196,12 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
             ${mobileMessagesQuery ? `<button id="mobile-messages-search-clear" class="ios-search-clear" type="button" aria-label="${tHtml("清空")}">×</button>` : ""}
           </div>
         </div>
-        <div class="ios-msg-bucket-row" role="tablist" aria-label="${tHtml("会话筛选")}">
-          <button class="ios-chip ${iosMsgBucket === "all" ? "active" : ""}" data-ios-msg-bucket="all" type="button" role="tab" aria-selected="${iosMsgBucket === "all"}">${tHtml("全部")}</button>
-          <button class="ios-chip tnum ${iosMsgBucket === "unread" ? "active" : ""}" data-ios-msg-bucket="unread" type="button" role="tab" aria-selected="${iosMsgBucket === "unread"}">${tHtml("未读")}${unreadTotalCountAll > 0 ? ` ${unreadTotalCountAll}` : ""}</button>
-          <button class="ios-chip ${iosMsgBucket === "group" ? "active" : ""}" data-ios-msg-bucket="group" type="button" role="tab" aria-selected="${iosMsgBucket === "group"}">${tHtml("群聊")}</button>
+        <div class="msg-seg-wrap">
+          <div class="ios-segmented" role="tablist" aria-label="${tHtml("会话筛选")}">
+            <button class="${iosMsgBucket === "all" ? "active" : ""}" data-ios-msg-bucket="all" type="button" role="tab" aria-selected="${iosMsgBucket === "all"}">${tHtml("全部")}</button>
+            <button class="tnum ${iosMsgBucket === "unread" ? "active" : ""}" data-ios-msg-bucket="unread" type="button" role="tab" aria-selected="${iosMsgBucket === "unread"}">${tHtml("未读")}${unreadTotalCountAll > 0 ? ` ${unreadTotalCountAll}` : ""}</button>
+            <button class="${iosMsgBucket === "group" ? "active" : ""}" data-ios-msg-bucket="group" type="button" role="tab" aria-selected="${iosMsgBucket === "group"}">${tHtml("群聊")}</button>
+          </div>
         </div>
         ${
           hasAdvFilter
@@ -18371,7 +18499,7 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
       ${renderIosNavbar({
         title: t("联系人"),
         leftHtml: `<button class="ios-nav-btn" data-open-account-groups="all" type="button">${tHtml("分组")}</button>`,
-        rightHtml: `<button id="mobile-quick-menu-btn" class="ios-nav-btn icon-circle" type="button" aria-label="${tHtml("新增账号")}">${IOS_ICONS.plus}</button>`,
+        rightHtml: `<button id="ios-contacts-add-btn" class="ios-nav-btn icon-circle" type="button" aria-label="${tHtml("新增账号")}">${IOS_ICONS.plus}</button>`,
       })}
       <div class="mobile-im-scroll">
         <div class="ios-large-title-wrap">
@@ -18436,24 +18564,20 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
     const expMs = acct?.planExpiresAtMs || proLicenseStatus?.expiresAtMs || 0;
     const expLabel = formatAccountExpiryLabel(expMs);
     const syncInd = getCloudSyncIndicator(state);
-    const alertsCount = collectDashboardAlertItems(state).length;
     const totalNodes = (state.proxyPools ?? []).reduce(
       (sum, p) => sum + p.proxies.length + (p.subscriptionNodes?.length ?? 0),
       0
     );
-    const broadcastEligible = state.accounts.filter(
-      (a) => BROADCAST_PROTOCOL_PROVIDERS.includes(a.providerId) && a.authState === "authenticated"
-    ).length;
     const annCount = (welfareState.announcements?.items ?? []).length;
     const curVer = updateState.result?.currentVersion || "0.9.15";
     const themeTxt =
       themeMode === "dark" ? t("深色") : themeMode === "light" ? t("浅色") : t("跟随系统");
     const welfareHtml = renderMobileWelfareEntry();
     return `
-      ${renderIosNavbar({ title: t("我") })}
+      ${renderIosNavbar({ title: t("设置") })}
       <div class="mobile-im-scroll">
         <div class="ios-large-title-wrap">
-          <h1 class="ios-large-title">${tHtml("我")}</h1>
+          <h1 class="ios-large-title">${tHtml("设置")}</h1>
         </div>
         <div class="ios-section">
           <button id="open-account-btn" class="me-profile-card ios-me-profile" type="button">
@@ -18468,7 +18592,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
                   ? showProUi && isPro && expLabel
                     ? tHtml("Pro 到期：{0} · {1} 个 AI 账号", expLabel, state.accounts.length)
                     : tHtml("{0} · {1} 个账号 · {2} 个群聊", acct?.isOfficial ? t("官方服务") : t("自建服务"), state.accounts.length, state.groupChats.length)
-                  : tHtml("{0} 个账号 · {1} 个群聊 · {2}", state.accounts.length, state.groupChats.length, syncInd ? syncInd.badgeText : t("点击登录或配置同步"))
+                  : tHtml("{0} 个账号 · {1} 个群聊 · {2}", state.accounts.length, state.groupChats.length, syncInd ? syncInd.badgeText : t("未配置同步"))
               }</div>
             </div>
             ${IOS_ICONS.chevron}
@@ -18476,81 +18600,28 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
         </div>
 
         <div class="ios-section">
-          <div class="ios-section-header"><span>${tHtml("工作台")}</span></div>
-          <div class="ios-group">
-            <button id="open-dashboard-btn" class="ios-row" type="button">
-              <span class="ios-row-icon" style="background:#007AFF">${IOS_ICONS.gauge}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("额度与登录态看板")}</span></span>
-              ${alertsCount > 0 ? `<span class="ios-badge-pill">${alertsCount}</span>` : `<span class="ios-row-detail">${tHtml("全部正常")}</span>`}
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="open-notes-mobile-btn" class="ios-row" type="button">
-              <span class="ios-row-icon" style="background:#FF9500">${IOS_ICONS.note}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("全局笔记本")}</span></span>
-              <span class="ios-row-detail tnum">${(state.notes ?? []).length}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="open-prompt-templates-btn" class="ios-row" type="button">
-              <span class="ios-row-icon" style="background:#AF52DE">${IOS_ICONS.sparkles}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("Prompt 模板")}</span></span>
-              <span class="ios-row-detail tnum">${(state.promptTemplates ?? []).length}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="open-custom-provider-btn" class="ios-row" type="button">
-              <span class="ios-row-icon" style="background:#0D9488">${IOS_ICONS.globePlus}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("自定义隔离网页站点")}</span></span>
-              <span class="ios-row-detail tnum">${(state.customProviders ?? []).length}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="open-brain-mobile-btn" class="ios-row" type="button">
-              <span class="ios-row-icon" style="background:#5856D6">${IOS_ICONS.brain}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("本机内置大脑")}</span></span>
-              <span class="ios-row-detail">${escapeHtml(getConfiguredLocalBrainSummary(state) || t("未配置"))}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="manage-external-agents-btn" class="ios-row" type="button">
-              <span class="ios-row-icon" style="background:#34C759">${IOS_ICONS.userPlus}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("API / CLI 外部成员")}</span></span>
-              <span class="ios-row-detail tnum">${extCount}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button id="create-group-btn" class="ios-row" type="button">
-              <span class="ios-row-icon" style="background:#007AFF">${IOS_ICONS.users}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("发起多账号群聊")}</span></span>
-              ${IOS_ICONS.chevron}
-            </button>
-            <button class="ios-row" type="button" data-open-broadcast-settings>
-              <span class="ios-row-icon" style="background:#FF2D55">${IOS_ICONS.megaphone}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("一键群发")}</span></span>
-              <span class="ios-row-detail tnum">${broadcastEligible}</span>
-              ${IOS_ICONS.chevron}
-            </button>
-          </div>
-        </div>
-
-        <div class="ios-section">
-          <div class="ios-section-header"><span>${tHtml("应用偏好")}</span></div>
+          <div class="ios-section-header"><span>${tHtml("应用设置")}</span></div>
           <div class="ios-group">
             <button class="ios-row" type="button" data-ios-open-settings="general">
-              <span class="ios-row-icon" style="background:#8E8E93">${IOS_ICONS.sliders}</span>
+              <span class="ios-row-icon mono">${IOS_ICONS.sliders}</span>
               <span class="ios-row-body"><span class="ios-row-title">${tHtml("常规")}</span></span>
               <span class="ios-row-detail">${getLanguage() === "zh-CN" ? "简体中文" : "English"}</span>
               ${IOS_ICONS.chevron}
             </button>
             <button class="ios-row" type="button" data-ios-open-settings="appearance">
-              <span class="ios-row-icon" style="background:#007AFF">${IOS_ICONS.palette}</span>
+              <span class="ios-row-icon mono">${IOS_ICONS.palette}</span>
               <span class="ios-row-body"><span class="ios-row-title">${tHtml("外观")}</span></span>
               <span class="ios-row-detail">${escapeHtml(themeTxt)}</span>
               ${IOS_ICONS.chevron}
             </button>
             <button class="ios-row" type="button" data-ios-open-settings="notifications">
-              <span class="ios-row-icon" style="background:#FF3B30">${IOS_ICONS.bell}</span>
+              <span class="ios-row-icon mono">${IOS_ICONS.bell}</span>
               <span class="ios-row-body"><span class="ios-row-title">${tHtml("消息提醒")}</span></span>
               <span class="ios-row-detail">${state.settings.replyNotificationEnabled !== false ? tHtml("已开启") : tHtml("已关闭")}</span>
               ${IOS_ICONS.chevron}
             </button>
             <button class="ios-row" type="button" data-ios-open-settings="automation">
-              <span class="ios-row-icon" style="background:#FF9500">${IOS_ICONS.bolt}</span>
+              <span class="ios-row-icon mono">${IOS_ICONS.bolt}</span>
               <span class="ios-row-body"><span class="ios-row-title">${tHtml("智能与保活")}</span></span>
               <span class="ios-row-detail">${state.settings.enableProtocolTransport !== false ? tHtml("协议直连") : tHtml("标准模式")}</span>
               ${IOS_ICONS.chevron}
@@ -18564,7 +18635,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             ${
               supportsPool
                 ? `<button id="proxy-pool-btn" class="ios-row" type="button">
-                    <span class="ios-row-icon" style="background:#0D9488">${IOS_ICONS.globe}</span>
+                    <span class="ios-row-icon mono">${IOS_ICONS.globe}</span>
                     <span class="ios-row-body"><span class="ios-row-title">${tHtml("代理池")}</span></span>
                     <span class="ios-row-detail tnum">${totalNodes > 0 ? tHtml("{0} 节点", totalNodes) : tHtml("{0} 个池", poolCount)}</span>
                     ${IOS_ICONS.chevron}
@@ -18572,14 +18643,45 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
                 : ""
             }
             <button id="sync-btn" class="ios-row" type="button">
-              <span class="ios-row-icon" style="background:#007AFF">${IOS_ICONS.cloud}</span>
+              <span class="ios-row-icon mono">${IOS_ICONS.cloud}</span>
               <span class="ios-row-body"><span class="ios-row-title">${tHtml("同步与备份")}</span></span>
               <span class="ios-row-detail">${syncInd ? escapeHtml(syncInd.badgeText) : tHtml("未配置")}</span>
               ${IOS_ICONS.chevron}
             </button>
-            <button class="ios-row" type="button" data-ios-open-settings="network">
-              <span class="ios-row-icon" style="background:#5856D6">${IOS_ICONS.pulse}</span>
-              <span class="ios-row-body"><span class="ios-row-title">${tHtml("网络与诊断")}</span></span>
+          </div>
+        </div>
+
+        <div class="ios-section">
+          <div class="ios-section-header"><span>${tHtml("工具与扩展")}</span></div>
+          <div class="ios-group">
+            <button id="open-notes-mobile-btn" class="ios-row" type="button">
+              <span class="ios-row-icon mono">${IOS_ICONS.note}</span>
+              <span class="ios-row-body"><span class="ios-row-title">${tHtml("全局笔记本")}</span></span>
+              <span class="ios-row-detail tnum">${(state.notes ?? []).length}</span>
+              ${IOS_ICONS.chevron}
+            </button>
+            <button id="open-prompt-templates-btn" class="ios-row" type="button">
+              <span class="ios-row-icon mono">${IOS_ICONS.sparkles}</span>
+              <span class="ios-row-body"><span class="ios-row-title">${tHtml("Prompt 模板")}</span></span>
+              <span class="ios-row-detail tnum">${(state.promptTemplates ?? []).length}</span>
+              ${IOS_ICONS.chevron}
+            </button>
+            <button id="open-custom-provider-btn" class="ios-row" type="button">
+              <span class="ios-row-icon mono">${IOS_ICONS.globePlus}</span>
+              <span class="ios-row-body"><span class="ios-row-title">${tHtml("自定义隔离网页站点")}</span></span>
+              <span class="ios-row-detail tnum">${(state.customProviders ?? []).length}</span>
+              ${IOS_ICONS.chevron}
+            </button>
+            <button id="open-brain-mobile-btn" class="ios-row" type="button">
+              <span class="ios-row-icon mono">${IOS_ICONS.brain}</span>
+              <span class="ios-row-body"><span class="ios-row-title">${tHtml("本机内置大脑")}</span></span>
+              <span class="ios-row-detail">${escapeHtml(getConfiguredLocalBrainSummary(state) || t("未配置"))}</span>
+              ${IOS_ICONS.chevron}
+            </button>
+            <button id="manage-external-agents-btn" class="ios-row" type="button">
+              <span class="ios-row-icon mono">${IOS_ICONS.userPlus}</span>
+              <span class="ios-row-body"><span class="ios-row-title">${tHtml("API / CLI 外部成员")}</span></span>
+              <span class="ios-row-detail tnum">${extCount}</span>
               ${IOS_ICONS.chevron}
             </button>
           </div>
@@ -18589,10 +18691,16 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
 
         <div class="ios-section">
           <div class="ios-group">
+            <button class="ios-row" type="button" data-ios-open-settings="network">
+              <span class="ios-row-icon mono">${IOS_ICONS.pulse}</span>
+              <span class="ios-row-body"><span class="ios-row-title">${tHtml("网络诊断与隐私")}</span></span>
+              <span class="ios-row-detail">${state.settings.telemetryEnabled ? tHtml("统计开") : tHtml("仅本地")}</span>
+              ${IOS_ICONS.chevron}
+            </button>
             ${
               annCount > 0
                 ? `<button id="ios-open-announcements-btn" class="ios-row" type="button">
-                    <span class="ios-row-icon" style="background:#FF9500">${IOS_ICONS.bell}</span>
+                    <span class="ios-row-icon mono">${IOS_ICONS.bell}</span>
                     <span class="ios-row-body"><span class="ios-row-title">${tHtml("公告中心")}</span></span>
                     <span class="ios-row-detail tnum">${annCount}</span>
                     ${IOS_ICONS.chevron}
@@ -18600,12 +18708,13 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
                 : ""
             }
             <button id="ios-open-about-btn" class="ios-row" type="button">
-              <span class="ios-row-icon" style="background:#636366">${IOS_ICONS.info}</span>
+              <span class="ios-row-icon mono">${IOS_ICONS.info}</span>
               <span class="ios-row-body"><span class="ios-row-title">${tHtml("关于叠号")}</span></span>
               ${hasUpdate ? `<span class="ios-badge-pill">v${escapeHtml(updateState.result!.latestVersion)}</span>` : `<span class="ios-row-detail tnum">v${escapeHtml(curVer)}</span>`}
               ${IOS_ICONS.chevron}
             </button>
           </div>
+          <div class="ios-section-footer">${tHtml("各账号额度与登录态请在联系人列表及账号资料页查看。")}</div>
         </div>
       </div>
     `;
@@ -19518,7 +19627,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
         <div class="cue-direct-identity wx-mob-direct-ident">
           ${isMobile && cfg.isModal ? `<button id="modal-cancel-btn" class="ghost-icon-btn mobile-chat-back-btn" type="button" aria-label="${tHtml("返回")}">←</button>` : ""}
           ${cfg.presenceDotHtml ?? ""}
-          <div class="cue-direct-title-col">
+          <div class="cue-direct-title-col" ${isIosPlatform(state.platform) && cfg.providerId !== "api" && cfg.providerId !== "cli" ? `data-ios-open-profile-pid="${escapeHtml(cfg.providerId)}" data-ios-open-profile-uuid="${escapeHtml(cfg.uuid)}" style="cursor:pointer"` : ""}>
             <div class="cue-direct-title-row">
               <span class="cue-direct-name">${escapeHtml(cfg.displayName)}</span>
               ${cfg.modeSegHtml ?? cfg.badgeHtml}
@@ -19528,6 +19637,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
         </div>
         <div class="group-header-actions cue-direct-actions wx-mob-hdr-ops">
           <button id="direct-search-toggle-btn" class="wx-hdr-btn icon-only ${directSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索当前对话")}">${ICON_SEARCH}</button>
+          ${isIosPlatform(state.platform) ? `<button class="wx-hdr-btn icon-only" type="button" data-ios-open-chat-settings="direct" data-ios-cs-key="${escapeHtml(cfg.providerId)}:${escapeHtml(cfg.uuid)}" aria-label="${tHtml("聊天设置")}">${IOS_ICONS.ellipsis}</button>` : ""}
           ${hasTopics ? `<div class="direct-topics-wrap"><button id="direct-topics-toggle-btn" class="wx-hdr-btn ${directTopicsOpen ? "active" : ""}" type="button" title="${tHtml("历史话题")}">${tHtml("话题({0})", archivedTopics.length)}</button>${topicsPopoverHtml}</div>` : ""}
           <button id="cue-direct-new-topic-btn" class="wx-hdr-btn" type="button" ${!canNewTopic || cueStageBusy ? "disabled" : ""}>${tHtml("新对话")}</button>
           ${cfg.extraHeaderActionsHtml}
@@ -19558,9 +19668,16 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
         <input id="direct-file-input" type="file" multiple hidden />
         <div id="direct-slash-menu" class="group-mention-menu slash-menu" hidden></div>
         <div class="group-input-row">
-          <button id="direct-attach-btn" class="btn direct-attach-btn" type="button" title="${escapeHtml(attachTitle)}" ${cueDirectSending ? "disabled" : ""}>+</button>
-          <button id="direct-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("管理 / 插入 Prompt 模板（输入 / 也可呼出）")}">${ICON_TEMPLATE}</button>
-          <button id="direct-note-btn" class="btn direct-attach-btn" type="button" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>
+          ${
+            isIosPlatform(state.platform)
+              ? `<button id="ios-direct-tray-btn" class="chat-plus-btn ${iosChatTrayOpen ? "open" : ""}" type="button" aria-label="${tHtml("展开功能面板")}" aria-expanded="${iosChatTrayOpen}">${IOS_ICONS.plus}</button>
+                 <button id="direct-attach-btn" hidden type="button"></button>
+                 <button id="direct-template-btn" hidden type="button"></button>
+                 <button id="direct-note-btn" hidden type="button"></button>`
+              : `<button id="direct-attach-btn" class="btn direct-attach-btn" type="button" title="${escapeHtml(attachTitle)}" ${cueDirectSending ? "disabled" : ""}>+</button>
+                 <button id="direct-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("管理 / 插入 Prompt 模板（输入 / 也可呼出）")}">${ICON_TEMPLATE}</button>
+                 <button id="direct-note-btn" class="btn direct-attach-btn" type="button" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>`
+          }
           ${!isMobile ? `<button class="btn direct-attach-btn" data-insert-workflow-prompt="direct" type="button" title="${tHtml("让当前 AI 生成可导入创意工作台的工作流")}">✨</button>` : ""}
           <div class="composer-input-box">
             ${attachTrayHtml}
@@ -19577,6 +19694,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
               : `<button id="cue-direct-send-btn" class="btn primary group-send-btn" type="button" ${cueDirectSending ? "disabled" : ""}>${cueDirectSending ? t("发送中…") : t("发送")}</button>`
           }
         </div>
+        ${isIosPlatform(state.platform) ? renderIosChatTrayPanel({ open: iosChatTrayOpen, mode: "direct", english: getLanguage() === "en" }) : ""}
       </div>
     </${wrapTag}>
   `;
@@ -21818,7 +21936,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
         </div>
         <div class="wx-mob-group-right">
           <button id="group-search-toggle-btn" class="wx-hdr-btn icon-only ${groupSearchOpen ? "active" : ""}" type="button" title="${tHtml("搜索群聊消息")}">${ICON_SEARCH}</button>
-          <button id="mobile-group-tools-toggle-btn" class="wx-hdr-btn icon-only ${mobileGroupToolsOpen ? "active" : ""}" type="button" title="${tHtml("群成员与工具")}">${ICON_MORE_DOTS}</button>
+          ${isIosPlatform(state.platform) ? `<button class="wx-hdr-btn icon-only" type="button" data-ios-open-chat-settings="group" data-ios-cs-key="${escapeHtml(activeGroup.id)}" aria-label="${tHtml("群聊设置")}">${IOS_ICONS.ellipsis}</button>` : `<button id="mobile-group-tools-toggle-btn" class="wx-hdr-btn icon-only ${mobileGroupToolsOpen ? "active" : ""}" type="button" title="${tHtml("群成员与工具")}">${ICON_MORE_DOTS}</button>`}
         </div>
       </div>
       ${
@@ -22057,9 +22175,16 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <div id="group-slash-menu" class="group-mention-menu slash-menu" hidden></div>
           <input id="group-file-input" type="file" multiple hidden />
           <div class="group-input-row">
-            <button id="group-attach-btn" class="btn direct-attach-btn" type="button" title="${tHtml(isMobilePlatform(state.platform) ? "附加图片或文件（单次最多 6 个，单文件 ≤ 50MB）" : "附加图片或文件（≤ 50MB 直接上传，> 50MB 自动按本地路径引用；最多 6 个）")}" ${groupSending ? "disabled" : ""}>+</button>
-            <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
-            <button id="group-note-btn" class="btn direct-attach-btn" type="button" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>
+            ${
+              isIosPlatform(state.platform)
+                ? `<button id="ios-group-tray-btn" class="chat-plus-btn ${iosChatTrayOpen ? "open" : ""}" type="button" aria-label="${tHtml("展开功能面板")}" aria-expanded="${iosChatTrayOpen}">${IOS_ICONS.plus}</button>
+                   <button id="group-attach-btn" hidden type="button"></button>
+                   <button id="group-template-btn" hidden type="button"></button>
+                   <button id="group-note-btn" hidden type="button"></button>`
+                : `<button id="group-attach-btn" class="btn direct-attach-btn" type="button" title="${tHtml(isMobilePlatform(state.platform) ? "附加图片或文件（单次最多 6 个，单文件 ≤ 50MB）" : "附加图片或文件（≤ 50MB 直接上传，> 50MB 自动按本地路径引用；最多 6 个）")}" ${groupSending ? "disabled" : ""}>+</button>
+                   <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
+                   <button id="group-note-btn" class="btn direct-attach-btn" type="button" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>`
+            }
             ${!isMobilePlatform(state.platform) ? `<button class="btn direct-attach-btn" data-insert-workflow-prompt="group" type="button" title="${tHtml("让群内 AI 生成可导入创意工作台的工作流")}">✨</button>` : ""}
             <div class="composer-input-box">
               ${
@@ -22080,6 +22205,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             </div>
             <button id="group-send-btn" class="btn primary group-send-btn" type="button" ${groupSending ? "disabled" : ""}>${groupSending ? t("发送中…") : t("发送")}</button>
           </div>
+          ${isIosPlatform(state.platform) ? renderIosChatTrayPanel({ open: iosChatTrayOpen, mode: "group", english: getLanguage() === "en" }) : ""}
         </div>
       </div>
     </main>
@@ -22263,6 +22389,95 @@ function render(): void {
 
   if (isMobile) {
     syncDesktopNoticeAutoDismiss(snapshot);
+    const onIosRoot = isIosPlatform(snapshot.platform);
+    const isEng = getLanguage() === "en";
+    if (onIosRoot) {
+      ensureIosTabLayoutLoaded(supportsAccountProxy(snapshot.platform));
+    }
+    const profileAcc =
+      onIosRoot && iosProfileAccountKey
+        ? snapshot.accounts.find(
+            (a) =>
+              a.providerId === iosProfileAccountKey!.providerId &&
+              a.uuid === iosProfileAccountKey!.uuid
+          )
+        : undefined;
+    const profileProv = profileAcc
+      ? snapshot.providers.find((p) => p.id === profileAcc.providerId)
+      : undefined;
+    const profileExpiry = profileAcc ? formatCookieExpiry(profileAcc) : null;
+    const iosProfileHtml =
+      profileAcc && profileProv
+        ? renderIosAccountProfilePage({
+            state: snapshot,
+            acc: profileAcc,
+            provider: profileProv,
+            providerLogoHtml: renderProviderLogo(profileProv, "profile-hero-wm-svg"),
+            avatarText: computeAvatarText(profileAcc),
+            quotaUsedMode: false,
+            personalized: iosPersonalizedProfile,
+            expiryFullText: profileExpiry ? profileExpiry.detailText : t("已登录"),
+            expiryTone:
+              profileExpiry?.tone === "expired"
+                ? "critical"
+                : profileExpiry?.tone === "warn"
+                  ? "warn"
+                  : "normal",
+            proxySupports: supportsAccountProxy(snapshot.platform),
+            supportsCookieCopy: profileAcc.providerId !== "cue" && profileAcc.providerId !== "api" && profileAcc.providerId !== "cli",
+            english: isEng,
+          })
+        : "";
+    const iosMultiSelectHtml =
+      onIosRoot && iosMultiSelectPage
+        ? renderIosMultiSelectPage({
+            state: snapshot,
+            page: iosMultiSelectPage,
+            broadcastProviders: BROADCAST_PROTOCOL_PROVIDERS,
+            quotaUsedMode: false,
+            english: isEng,
+            localizeProviderShort: localizeProviderShortName,
+            computeAvatarText,
+          })
+        : "";
+    const iosMoreHtml =
+      onIosRoot && iosMoreSheetOpen
+        ? renderIosMoreSheet({
+            primary: iosTabPrimary,
+            overflow: iosTabOverflow,
+            supportsProxy: supportsAccountProxy(snapshot.platform),
+            justOpened: iosMoreSheetJustOpened,
+            english: isEng,
+          })
+        : "";
+    const iosChatSettingsHtml =
+      onIosRoot && iosChatSettingsOpen
+        ? renderIosChatSettingsPage({
+            state: snapshot,
+            mode: iosChatSettingsOpen.mode,
+            key: iosChatSettingsOpen.key,
+            pinned: desktopPinnedIds.has(
+              iosChatSettingsOpen.mode === "group"
+                ? `group:${iosChatSettingsOpen.key}`
+                : `acc:${iosChatSettingsOpen.key}`
+            ),
+            english: isEng,
+          })
+        : "";
+    const iosChatMediaHtml =
+      onIosRoot && iosChatMediaPage
+        ? renderIosChatMediaPage({
+            state: snapshot,
+            mode: iosChatMediaPage.mode,
+            key: iosChatMediaPage.key,
+            tab: iosChatMediaPage.tab,
+            english: isEng,
+          })
+        : "";
+    const iosOverlayBundleHtml = onIosRoot
+      ? `${iosChatSettingsHtml}${iosChatMediaHtml}${iosProfileHtml}${iosMultiSelectHtml}${iosMoreHtml}`
+      : "";
+
     if (showMobileGroupStage) {
       root.innerHTML = `
         <div class="mobile-shell wx-mobile">
@@ -22275,24 +22490,48 @@ function render(): void {
           ${renderDesktopNoticeToast(snapshot)}
           ${renderDownloadToast()}
           ${renderModal(snapshot, provider)}
+          ${iosOverlayBundleHtml}
         </div>
       `;
+      if (iosMoreSheetJustOpened) iosMoreSheetJustOpened = false;
     } else {
       const mobileBodyHtml =
-        mobileTab === "messages"
-          ? renderMobileMessagesTab(snapshot)
-          : mobileTab === "me"
-            ? renderMobileMeTab(snapshot)
-            : renderMobileContactsTab(snapshot);
-      root.innerHTML = `
-        <div class="mobile-shell mobile-im-shell wx-mobile ${isIosPlatform(snapshot.platform) && mobileTab === "messages" ? "is-ios-messages-tab" : ""}">
-          <div class="lg-blobs lg-blobs-mobile" aria-hidden="true">
-            <div class="lg-blob lg-blob-1"></div>
-            <div class="lg-blob lg-blob-2"></div>
-            <div class="lg-blob lg-blob-3"></div>
-          </div>
-          <div class="mobile-im-body">${mobileBodyHtml}</div>
-          <nav class="mobile-bottom-nav" data-lg-lens-axis="x" aria-label="${tHtml("主导航")}">
+        onIosRoot &&
+        iosActiveRootTab !== "messages" &&
+        iosActiveRootTab !== "contacts" &&
+        iosActiveRootTab !== "me"
+          ? renderIosPromotedRootTab({
+              state: snapshot,
+              tabId: iosActiveRootTab,
+              english: isEng,
+              localizeProviderShort: localizeProviderShortName,
+            })
+          : mobileTab === "messages"
+            ? renderMobileMessagesTab(snapshot)
+            : mobileTab === "me"
+              ? renderMobileMeTab(snapshot)
+              : renderMobileContactsTab(snapshot);
+      const fallbackNavHtml = onIosRoot
+        ? [
+            ...iosTabPrimary.map((id) => {
+              const meta = getIosTabMeta(id);
+              const label = isEng ? meta.shortEn : meta.shortZh;
+              const isActive = iosActiveRootTab === id;
+              const badgeHtml =
+                id === "messages"
+                  ? unreadTotal > 0
+                    ? renderUnreadBadgeHtml(unreadTotal, "wx-unread-badge mobile-nav-badge")
+                    : anyGroupNeedsAuth
+                      ? `<span class="warn-dot" aria-hidden="true"></span>`
+                      : ""
+                  : id === "me" && hasAppUpdate
+                    ? `<span class="update-dot" aria-hidden="true"></span>`
+                    : "";
+              return `<button class="mobile-nav-item ${isActive ? "active" : ""}" data-ios-root-tab="${escapeHtml(id)}" type="button"><span class="mobile-nav-icon">${meta.icon}${badgeHtml}</span><span class="mobile-nav-label">${escapeHtml(label)}</span></button>`;
+            }),
+            `<button class="mobile-nav-item ${iosMoreSheetOpen ? "active" : ""}" data-ios-root-tab="more" type="button"><span class="mobile-nav-icon">${IOS_ICONS.ellipsis}</span><span class="mobile-nav-label">${escapeHtml(isEng ? "More" : "更多")}</span></button>`,
+          ].join("")
+        : `
             <button class="mobile-nav-item ${mobileTab === "messages" ? "active" : ""}" data-mobile-tab="messages" type="button">
               <span class="mobile-nav-icon">${ICON_CHAT_BUBBLE}${unreadTotal > 0 ? renderUnreadBadgeHtml(unreadTotal, "wx-unread-badge mobile-nav-badge") : anyGroupNeedsAuth ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}</span>
               <span class="mobile-nav-label">${tHtml("消息")}</span>
@@ -22305,13 +22544,26 @@ function render(): void {
               <span class="mobile-nav-icon">${ICON_ME}${hasAppUpdate ? `<span class="update-dot" aria-hidden="true"></span>` : ""}</span>
               <span class="mobile-nav-label">${tHtml("我")}</span>
             </button>
+        `;
+      root.innerHTML = `
+        <div class="mobile-shell mobile-im-shell wx-mobile ${onIosRoot && iosActiveRootTab === "messages" ? "is-ios-messages-tab" : ""}">
+          <div class="lg-blobs lg-blobs-mobile" aria-hidden="true">
+            <div class="lg-blob lg-blob-1"></div>
+            <div class="lg-blob lg-blob-2"></div>
+            <div class="lg-blob lg-blob-3"></div>
+          </div>
+          <div class="mobile-im-body">${mobileBodyHtml}</div>
+          <nav class="mobile-bottom-nav" data-lg-lens-axis="x" aria-label="${tHtml("主导航")}">
+            ${fallbackNavHtml}
           </nav>
           ${renderDesktopNoticeToast(snapshot)}
           ${renderDownloadToast()}
-          ${isIosPlatform(snapshot.platform) && iosAboutOpen ? renderIosAboutPage(snapshot) : ""}
+          ${onIosRoot && iosAboutOpen ? renderIosAboutPage(snapshot) : ""}
           ${renderModal(snapshot, provider)}
+          ${iosOverlayBundleHtml}
         </div>
       `;
+      if (iosMoreSheetJustOpened) iosMoreSheetJustOpened = false;
     }
   } else {
     syncDesktopNoticeAutoDismiss(snapshot);
@@ -22402,13 +22654,36 @@ function render(): void {
     chatMultiSelectMode &&
     chatSelectedAccountKeys.size > 0;
   if (isIosPlatform(snapshot.platform)) {
+    ensureIosTabLayoutLoaded(supportsAccountProxy(snapshot.platform));
     applyAppearance();
     applyIosFontScale(clampUiZoomPercent(snapshot.settings.uiZoomPercent), true);
   }
+  const isEngNow = getLanguage() === "en";
   syncNativeMobileTabs({
-    route: mobileTab,
-    visible: isMobile && !showMobileGroupStage && modal.kind === "none" && !iosAboutOpen && !iosBatchDockActive,
-    english: getLanguage() === "en",
+    route: iosActiveRootTab,
+    tabs: iosTabPrimary.map((id) => {
+      const meta = getIosTabMeta(id);
+      return {
+        id,
+        title: isEngNow ? meta.shortEn : meta.shortZh,
+        symbol: meta.symbol,
+        badge:
+          id === "messages"
+            ? unreadTotal > 0
+              ? unreadTotal > 99
+                ? "99+"
+                : String(unreadTotal)
+              : anyGroupNeedsAuth
+                ? "!"
+                : ""
+            : id === "me" && hasAppUpdate
+              ? "•"
+              : "",
+      };
+    }),
+    moreTitle: isEngNow ? "More" : "更多",
+    visible: isMobile && !showMobileGroupStage && modal.kind === "none" && !hasIosOverlayOpen() && !iosBatchDockActive,
+    english: isEngNow,
     dark: document.documentElement.dataset.theme === "dark",
     unread: unreadTotal,
     authWarning: anyGroupNeedsAuth,
@@ -22466,7 +22741,91 @@ function render(): void {
   } else if (isIosPlatform(snapshot.platform)) {
     detachIosGestures();
     bindIosScrollBehaviors(root);
-    if (iosAboutOpen && modal.kind === "none") {
+    // Auto-resize iOS direct & group chat textareas (38px -> 136px)
+    document.querySelectorAll<HTMLTextAreaElement>("#cue-direct-input, #group-chat-input").forEach((ta) => {
+      autoResizeChatInput(ta);
+      ta.addEventListener("input", () => autoResizeChatInput(ta));
+      ta.addEventListener("focus", () => {
+        if (iosChatTrayOpen) {
+          iosChatTrayOpen = false;
+          document.querySelector(".chat-tray-panel")?.remove();
+          document.querySelector(".chat-plus-btn.open")?.classList.remove("open");
+        }
+      });
+    });
+    if (iosMoreSheetOpen && modal.kind === "none") {
+      attachIosSheetDragDismiss({
+        sheetEl: document.querySelector<HTMLElement>("#ios-more-panel"),
+        backdropEl: document.querySelector<HTMLElement>("#ios-more-backdrop"),
+        onDismissed: () => {
+          iosMoreSheetOpen = false;
+          render();
+        },
+      });
+      attachIosMoreDragReorder({
+        primaryBox: document.querySelector<HTMLElement>("#ios-more-primary"),
+        overflowBox: document.querySelector<HTMLElement>("#ios-more-overflow"),
+        onDrop: (dragId, targetZone, targetIndex) => {
+          const next = applyIosMoreDragDrop({
+            primary: iosTabPrimary,
+            overflow: iosTabOverflow,
+            dragId,
+            targetZone,
+            targetIndex,
+          });
+          if (next.changed) {
+            iosTabPrimary = next.primary;
+            iosTabOverflow = next.overflow;
+            if (!iosTabPrimary.includes(iosActiveRootTab)) {
+              iosActiveRootTab = "messages";
+              mobileTab = "messages";
+            }
+            render();
+          }
+        },
+      });
+    } else if (iosChatMediaPage && (modal.kind === "none" || modal.kind === "cue-auth")) {
+      attachIosEdgeSwipeBack({
+        pageEl: document.querySelector<HTMLElement>("#ios-chat-media-page"),
+        backdropEl: document.querySelector<HTMLElement>("#ios-chat-media-page")?.previousElementSibling as HTMLElement | null,
+        onCommitPop: () => {
+          iosChatMediaPage = null;
+          render();
+        },
+      });
+    } else if (iosChatSettingsOpen && (modal.kind === "none" || modal.kind === "cue-auth")) {
+      attachIosEdgeSwipeBack({
+        pageEl: document.querySelector<HTMLElement>("#ios-chat-settings-page"),
+        backdropEl: document.querySelector<HTMLElement>("#ios-chat-settings-page")?.previousElementSibling as HTMLElement | null,
+        onCommitPop: () => {
+          iosChatSettingsOpen = null;
+          render();
+        },
+      });
+    } else if (iosMultiSelectPage && (modal.kind === "none" || modal.kind === "cue-auth")) {
+      attachIosEdgeSwipeBack({
+        pageEl: document.querySelector<HTMLElement>("#ios-multiselect-page"),
+        backdropEl: document.querySelector<HTMLElement>("#ios-multiselect-page")?.previousElementSibling as HTMLElement | null,
+        canSwipe: () => !iosMultiSelectPage?.batchSending,
+        onCommitPop: () => {
+          if (iosMultiSelectPage?.step === "config") {
+            iosMultiSelectPage.step = "pick";
+          } else {
+            iosMultiSelectPage = null;
+          }
+          render();
+        },
+      });
+    } else if (iosProfileAccountKey && (modal.kind === "none" || modal.kind === "cue-auth")) {
+      attachIosEdgeSwipeBack({
+        pageEl: document.querySelector<HTMLElement>("#ios-account-profile-page"),
+        backdropEl: document.querySelector<HTMLElement>("#ios-account-profile-page")?.previousElementSibling as HTMLElement | null,
+        onCommitPop: () => {
+          iosProfileAccountKey = null;
+          render();
+        },
+      });
+    } else if (iosAboutOpen && modal.kind === "none") {
       attachIosEdgeSwipeBack({
         pageEl: document.querySelector<HTMLElement>("#ios-about-page"),
         backdropEl: document.querySelector<HTMLElement>(".ios-pushed-backdrop"),
@@ -23505,6 +23864,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#mobile-quick-menu-btn")?.addEventListener("click", (ev) => {
     ev.stopPropagation();
     iosMsgFilterMenuOpen = false;
+    iosContactsAddMenuOpen = false;
     mobileQuickMenuOpen = !mobileQuickMenuOpen;
     rerenderPreservingScroll();
   });
@@ -23601,6 +23961,507 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     render();
   });
 
+  document.querySelector("#ios-personalized-profile-toggle")?.addEventListener("click", () => {
+    iosPersonalizedProfile = !iosPersonalizedProfile;
+    saveIosPersonalizedProfile(iosPersonalizedProfile);
+    render();
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-ios-root-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.iosRootTab;
+      if (!target) return;
+      nativeTabWindow.__maamNativeTabSelected?.(target);
+    });
+  });
+
+  document.querySelector("#ios-contacts-add-btn")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    mobileQuickMenuOpen = false;
+    iosMsgFilterMenuOpen = false;
+    iosContactsAddMenuOpen = !iosContactsAddMenuOpen;
+    rerenderPreservingScroll();
+  });
+
+  document.querySelector("#ios-contacts-add-backdrop")?.addEventListener("click", () => {
+    iosContactsAddMenuOpen = false;
+    rerenderPreservingScroll();
+  });
+
+  document.querySelector("#ios-more-backdrop")?.addEventListener("click", (ev) => {
+    if (ev.target === ev.currentTarget) {
+      iosMoreSheetOpen = false;
+      render();
+    }
+  });
+
+  document.querySelector("#ios-more-done-btn")?.addEventListener("click", () => {
+    iosMoreSheetOpen = false;
+    render();
+  });
+
+  document.querySelector("#ios-more-reset-btn")?.addEventListener("click", () => {
+    const supportsProxy = supportsAccountProxy(state.platform);
+    iosTabPrimary = [...IOS_DEFAULT_PRIMARY_TABS];
+    iosTabOverflow = IOS_DEFAULT_OVERFLOW_TABS.filter((id) => supportsProxy || id !== "proxy-pool");
+    saveIosTabLayout(iosTabPrimary, iosTabOverflow);
+    render();
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-ios-more-open]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.iosMoreOpen as IosRootTabId | undefined;
+      if (!id) return;
+      iosMoreSheetOpen = false;
+      if (iosTabPrimary.includes(id)) {
+        iosActiveRootTab = id;
+        if (id === "messages" || id === "contacts" || id === "me") mobileTab = id;
+        render();
+        return;
+      }
+      if (id === "notes") {
+        void setModal({ kind: "notes-mobile", query: "" });
+      } else if (id === "prompt-templates") {
+        void openPromptTemplatesModal();
+      } else if (id === "account-groups") {
+        void openAccountGroupsModal("all");
+      } else if (id === "proxy-pool") {
+        void openProxyPoolModal();
+      } else {
+        iosActiveRootTab = id;
+        if (id === "messages" || id === "contacts" || id === "me") mobileTab = id;
+        render();
+      }
+    });
+  });
+
+  document.querySelector("#ios-promoted-notes-manage")?.addEventListener("click", () => {
+    void setModal({
+      kind: "note-editor",
+      noteId: null,
+      titleDraft: "",
+      contentDraft: "",
+      tagsDraft: "",
+      pinnedDraft: false,
+      sourceLabelDraft: null,
+      previewMode: false,
+    });
+  });
+  document.querySelector("#ios-promoted-open-notes-modal")?.addEventListener("click", () => {
+    void setModal({ kind: "notes-mobile", query: "" });
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-open-note-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.iosOpenNoteId;
+      const note = (state.notes ?? []).find((n) => n.id === id);
+      if (note) {
+        void setModal({
+          kind: "note-editor",
+          noteId: note.id,
+          titleDraft: note.title,
+          contentDraft: note.content,
+          tagsDraft: (note.tags ?? []).join(", "),
+          pinnedDraft: Boolean(note.pinned),
+          sourceLabelDraft: note.sourceLabel ?? null,
+          previewMode: false,
+        });
+      }
+    });
+  });
+  document.querySelector("#ios-promoted-open-templates")?.addEventListener("click", () => {
+    void openPromptTemplatesModal();
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-manage-templates]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      void openPromptTemplatesModal();
+    });
+  });
+  document.querySelector("#ios-promoted-open-proxy")?.addEventListener("click", () => {
+    void openProxyPoolModal();
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-open-pool]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      void openProxyPoolModal();
+    });
+  });
+
+  // iOS Account Profile bindings
+  document.querySelector("#ios-profile-back-btn")?.addEventListener("click", () => {
+    iosProfileAccountKey = null;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-open-profile-pid]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const pid = el.dataset.iosOpenProfilePid;
+      const uuid = el.dataset.iosOpenProfileUuid;
+      if (!pid || !uuid) return;
+      iosChatTrayOpen = false;
+      iosProfileAccountKey = { providerId: pid, uuid };
+      render();
+    });
+  });
+  const openEditFromProfile = async (pid: ProviderId, uuid: string) => {
+    const acc = state.accounts.find((a) => a.providerId === pid && a.uuid === uuid);
+    if (!acc) return;
+    iosProfileAccountKey = null;
+    await setModal({
+      kind: "rename",
+      account: acc,
+      draft: acc.autoAlias ? "" : acc.alias,
+      proxyDraft: acc.proxyUrl ?? "",
+      proxyRelayModeDraft: acc.proxyViaRelay ? "relay" : acc.proxySkipSystemProxy ? "none" : "system",
+      proxyRelayUrlDraft: acc.proxyRelayUrl ?? "",
+      proxyPoolIdDraft: acc.proxyPoolId ?? "",
+      proxyPoolNodeIdDraft: acc.proxyPoolNodeId ?? "",
+      timezoneDraft: acc.timezone ?? "",
+      groupDraft: acc.groupName ?? "",
+      cookieDraft: "",
+      lightweightChat: Boolean(acc.lightweightChat),
+    });
+  };
+  document.querySelector("#ios-profile-edit-btn")?.addEventListener("click", (ev) => {
+    const el = ev.currentTarget as HTMLElement;
+    if (el.dataset.profileProvider && el.dataset.profileUuid) {
+      void openEditFromProfile(el.dataset.profileProvider, el.dataset.profileUuid);
+    }
+  });
+  document.querySelector("#ios-profile-proxy-btn")?.addEventListener("click", (ev) => {
+    const el = ev.currentTarget as HTMLElement;
+    if (el.dataset.profileProvider && el.dataset.profileUuid) {
+      void openEditFromProfile(el.dataset.profileProvider, el.dataset.profileUuid);
+    }
+  });
+  document.querySelector("#ios-profile-refresh-quota-btn")?.addEventListener("click", async () => {
+    await callCommand("trigger_quota_sync");
+  });
+  document.querySelector("#ios-profile-relogin-btn")?.addEventListener("click", async (ev) => {
+    const el = ev.currentTarget as HTMLElement;
+    const pid = el.dataset.profileProvider;
+    const uuid = el.dataset.profileUuid;
+    if (!pid || !uuid) return;
+    iosProfileAccountKey = null;
+    await openAccountSession(pid, uuid);
+  });
+  document.querySelector("#ios-profile-copy-cookie-btn")?.addEventListener("click", async (ev) => {
+    const el = ev.currentTarget as HTMLElement;
+    const pid = el.dataset.profileProvider;
+    const uuid = el.dataset.profileUuid;
+    if (!pid || !uuid) return;
+    try {
+      await invoke<void>("copy_account_cookie", { providerId: pid, uuid });
+      if (snapshot) {
+        snapshot = { ...snapshot, notice: t("已复制 Cookie") };
+        render();
+      }
+    } catch (err) {
+      if (snapshot) {
+        snapshot = { ...snapshot, notice: String(err) };
+        render();
+      }
+    }
+  });
+  document.querySelector("#ios-profile-remove-btn")?.addEventListener("click", async (ev) => {
+    const el = ev.currentTarget as HTMLElement;
+    const pid = el.dataset.profileProvider;
+    const uuid = el.dataset.profileUuid;
+    const acc = state.accounts.find((a) => a.providerId === pid && a.uuid === uuid);
+    if (!acc) return;
+    iosProfileAccountKey = null;
+    await setModal({ kind: "remove", account: acc });
+  });
+  document.querySelector("#ios-profile-message-btn")?.addEventListener("click", async (ev) => {
+    const el = ev.currentTarget as HTMLElement;
+    const pid = el.dataset.profileProvider;
+    const uuid = el.dataset.profileUuid;
+    if (!pid || !uuid) return;
+    iosProfileAccountKey = null;
+    if (modal.kind === "cue-auth" && modal.providerId === pid && modal.uuid === uuid) {
+      render();
+      return;
+    }
+    await openAccountSession(pid, uuid);
+  });
+
+  // iOS Multi-Select (发起群聊 / 一键群发) bindings
+  document.querySelector("#ios-ms-cancel-btn")?.addEventListener("click", () => {
+    iosMultiSelectPage = null;
+    render();
+  });
+  document.querySelector("#ios-ms-back-step-btn")?.addEventListener("click", () => {
+    if (!iosMultiSelectPage || iosMultiSelectPage.batchSending) return;
+    iosMultiSelectPage.step = "pick";
+    render();
+  });
+  document.querySelector("#ios-ms-reopen-pick-btn")?.addEventListener("click", () => {
+    if (!iosMultiSelectPage || iosMultiSelectPage.batchSending) return;
+    iosMultiSelectPage.step = "pick";
+    render();
+  });
+  document.querySelector<HTMLInputElement>("#ios-ms-search")?.addEventListener("input", (ev) => {
+    if (!iosMultiSelectPage) return;
+    iosMultiSelectPage.search = (ev.currentTarget as HTMLInputElement).value;
+    rerenderPreservingScroll();
+    document.querySelector<HTMLInputElement>("#ios-ms-search")?.focus({ preventScroll: true });
+  });
+  document.querySelector("#ios-ms-search-clear")?.addEventListener("click", () => {
+    if (!iosMultiSelectPage) return;
+    iosMultiSelectPage.search = "";
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-ms-group]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!iosMultiSelectPage) return;
+      iosMultiSelectPage.groupFilter = btn.dataset.iosMsGroup || "__all__";
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-ms-toggle-uuid]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!iosMultiSelectPage) return;
+      const pid = btn.dataset.iosMsTogglePid;
+      const uuid = btn.dataset.iosMsToggleUuid;
+      if (!pid || !uuid) return;
+      const idx = iosMultiSelectPage.selected.findIndex((s) => s.providerId === pid && s.uuid === uuid);
+      if (idx >= 0) iosMultiSelectPage.selected.splice(idx, 1);
+      else iosMultiSelectPage.selected.push({ providerId: pid, uuid });
+      render();
+    });
+  });
+  document.querySelector("#ios-ms-next-btn")?.addEventListener("click", () => {
+    if (!iosMultiSelectPage) return;
+    const minReq = iosMultiSelectPage.mode === "batch" ? 1 : 2;
+    if (iosMultiSelectPage.selected.length < minReq) return;
+    iosMultiSelectPage.step = "config";
+    render();
+  });
+  document.querySelector<HTMLInputElement>("#ios-ms-group-name")?.addEventListener("input", (ev) => {
+    if (iosMultiSelectPage) iosMultiSelectPage.groupName = (ev.currentTarget as HTMLInputElement).value;
+  });
+  document.querySelector<HTMLTextAreaElement>("#ios-ms-batch-prompt")?.addEventListener("input", (ev) => {
+    if (iosMultiSelectPage) iosMultiSelectPage.batchPrompt = (ev.currentTarget as HTMLTextAreaElement).value;
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-ms-workflow]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!iosMultiSelectPage) return;
+      const wf = btn.dataset.iosMsWorkflow as GroupWorkflowMode | undefined;
+      if (wf) {
+        iosMultiSelectPage.workflowMode = wf;
+        render();
+      }
+    });
+  });
+  document.querySelector("#ios-ms-commit-btn")?.addEventListener("click", async () => {
+    const page = iosMultiSelectPage;
+    if (!page || page.batchSending || !snapshot) return;
+    if (page.mode === "group") {
+      if (page.selected.length < 2) return;
+      const members = page.selected.map((s) => ({ providerId: s.providerId, uuid: s.uuid }));
+      const name = page.groupName.trim();
+      viewMode = "groups";
+      const ok = await callCommand("create_group_chat", { name, members });
+      if (ok) {
+        iosMultiSelectPage = null;
+        mobileGroupListOpen = false;
+        const created = snapshot?.activeGroupId;
+        if (created && page.workflowMode !== "parallel") {
+          await callCommand("update_group_workflow", {
+            groupId: created,
+            workflowMode: page.workflowMode,
+            maxRelayHops: 2,
+            commander: null,
+          });
+        }
+        render();
+      }
+    } else {
+      if (page.selected.length < 1) return;
+      const content = page.batchPrompt.trim() || getDefaultBroadcastPrompt();
+      const targets = page.selected.slice();
+      page.batchSending = true;
+      page.batchProgress = { total: targets.length, done: 0, succeeded: 0, failed: 0, errors: [] };
+      render();
+      try {
+        for (const sel of targets) {
+          try {
+            snapshot = await invoke<ManagerSnapshot>("send_direct_message", {
+              providerId: sel.providerId,
+              uuid: sel.uuid,
+              content,
+            });
+            page.batchProgress.succeeded += 1;
+          } catch (err) {
+            page.batchProgress.failed += 1;
+            const acc = snapshot?.accounts.find((a) => a.providerId === sel.providerId && a.uuid === sel.uuid);
+            page.batchProgress.errors.push(`${acc?.alias || sel.uuid}: ${String(err)}`);
+          } finally {
+            page.batchProgress.done += 1;
+            if (iosMultiSelectPage === page) render();
+          }
+        }
+      } finally {
+        page.batchSending = false;
+        if (iosMultiSelectPage === page) render();
+      }
+    }
+  });
+
+  // iOS Chat Tray, Chat Settings & Chat Media bindings
+  document.querySelector("#ios-direct-tray-btn")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    iosChatTrayOpen = !iosChatTrayOpen;
+    render();
+  });
+  document.querySelector("#ios-group-tray-btn")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    iosChatTrayOpen = !iosChatTrayOpen;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-chat-scroll-key]").forEach((sc) => {
+    sc.addEventListener("click", (ev) => {
+      if (
+        isIosPlatform(state.platform) &&
+        iosChatTrayOpen &&
+        !(ev.target as HTMLElement | null)?.closest("button, a, input, textarea")
+      ) {
+        iosChatTrayOpen = false;
+        document.querySelector(".chat-tray-panel")?.remove();
+        document.querySelector(".chat-plus-btn.open")?.classList.remove("open");
+      }
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-tray-action]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const action = btn.dataset.iosTrayAction;
+      const mode = btn.dataset.iosTrayMode === "group" ? "group" : "direct";
+      iosChatTrayOpen = false;
+      if (action === "img" || action === "file") {
+        const input = document.querySelector<HTMLInputElement>(
+          mode === "group" ? "#group-file-input" : "#direct-file-input"
+        );
+        if (input) {
+          input.accept = action === "img" ? "image/*" : "";
+          input.click();
+        }
+        render();
+      } else if (action === "template") {
+        void openPromptTemplatesModal();
+      } else if (action === "note") {
+        const draftEl = document.querySelector<HTMLTextAreaElement>(
+          mode === "group" ? "#group-chat-input" : "#cue-direct-input"
+        );
+        void setModal({
+          kind: "note-editor",
+          noteId: null,
+          titleDraft: mode === "group" ? t("群聊摘录") : t("对话摘录"),
+          contentDraft: draftEl?.value.trim() || "",
+          tagsDraft: "",
+          pinnedDraft: false,
+          sourceLabelDraft: mode === "group" ? t("群聊") : t("单聊"),
+          previewMode: false,
+        });
+      }
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-open-chat-settings]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.iosOpenChatSettings === "group" ? "group" : "direct";
+      const key = btn.dataset.iosCsKey || "";
+      if (!key) return;
+      iosChatTrayOpen = false;
+      iosChatSettingsOpen = { mode, key };
+      render();
+    });
+  });
+  document.querySelector("#ios-chat-settings-back-btn")?.addEventListener("click", () => {
+    iosChatSettingsOpen = null;
+    render();
+  });
+  document.querySelector("#ios-cs-open-profile-btn")?.addEventListener("click", (ev) => {
+    const el = ev.currentTarget as HTMLElement;
+    const pid = el.dataset.csPid;
+    const uuid = el.dataset.csUuid;
+    if (!pid || !uuid) return;
+    iosChatSettingsOpen = null;
+    iosProfileAccountKey = { providerId: pid, uuid };
+    render();
+  });
+  document.querySelector("#ios-cs-start-group-btn")?.addEventListener("click", (ev) => {
+    const el = ev.currentTarget as HTMLElement;
+    const pid = el.dataset.csPid;
+    const uuid = el.dataset.csUuid;
+    iosChatSettingsOpen = null;
+    iosMultiSelectPage = {
+      mode: "group",
+      step: "pick",
+      search: "",
+      groupFilter: "__all__",
+      selected: pid && uuid ? [{ providerId: pid, uuid }] : [],
+      groupName: "",
+      workflowMode: "parallel",
+      batchPrompt: "",
+      batchSending: false,
+      batchProgress: null,
+    };
+    render();
+  });
+  document.querySelector("#ios-cs-edit-group-btn")?.addEventListener("click", (ev) => {
+    const gid = (ev.currentTarget as HTMLElement).dataset.csGroupId;
+    const grp = state.groupChats.find((g) => g.id === gid);
+    if (!grp) return;
+    iosChatSettingsOpen = null;
+    void openEditGroupModal(grp);
+  });
+  document.querySelector("#ios-cs-pin-toggle")?.addEventListener("click", () => {
+    if (!iosChatSettingsOpen) return;
+    const pinId =
+      iosChatSettingsOpen.mode === "group"
+        ? `group:${iosChatSettingsOpen.key}`
+        : `acc:${iosChatSettingsOpen.key}`;
+    toggleDesktopPin(pinId);
+    render();
+  });
+  document.querySelector("#ios-cs-clear-btn")?.addEventListener("click", async () => {
+    if (!iosChatSettingsOpen) return;
+    const { mode, key } = iosChatSettingsOpen;
+    if (mode === "group") {
+      await callCommand("clear_group_messages", { groupId: key });
+    } else {
+      const [pid, uuid] = key.split(":");
+      await callCommand("clear_direct_chat", { providerId: pid, uuid });
+    }
+    iosChatSettingsOpen = null;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-open-chat-media]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.iosOpenChatMedia === "files" ? "files" : "images";
+      const mode = btn.dataset.iosCmMode === "group" ? "group" : "direct";
+      const key = btn.dataset.iosCmKey || "";
+      if (!key) return;
+      iosChatMediaPage = { mode, key, tab };
+      render();
+    });
+  });
+  document.querySelector("#ios-chat-media-back-btn")?.addEventListener("click", () => {
+    iosChatMediaPage = null;
+    render();
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-cm-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!iosChatMediaPage) return;
+      iosChatMediaPage.tab = btn.dataset.iosCmTab === "files" ? "files" : "images";
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLElement>("[data-ios-open-media-url]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const url = btn.dataset.iosOpenMediaUrl;
+      if (url && /^https?:\/\//i.test(url)) {
+        void invoke("open_external_url", { url }).catch(() => {});
+      }
+    });
+  });
+
   document.querySelector("#ios-open-announcements-btn")?.addEventListener("click", () => {
     void openAnnouncementsModal();
   });
@@ -23625,7 +24486,35 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       ev.stopPropagation();
       const action = btn.dataset.quickAction;
       mobileQuickMenuOpen = false;
-      if (action === "create-group") {
+      if (action === "ios-create-group") {
+        iosMultiSelectPage = {
+          mode: "group",
+          step: "pick",
+          search: "",
+          groupFilter: "__all__",
+          selected: [],
+          groupName: "",
+          workflowMode: "parallel",
+          batchPrompt: "",
+          batchSending: false,
+          batchProgress: null,
+        };
+        render();
+      } else if (action === "ios-broadcast") {
+        iosMultiSelectPage = {
+          mode: "batch",
+          step: "pick",
+          search: "",
+          groupFilter: "__all__",
+          selected: [],
+          groupName: "",
+          workflowMode: "parallel",
+          batchPrompt: getDefaultBroadcastPrompt(),
+          batchSending: false,
+          batchProgress: null,
+        };
+        render();
+      } else if (action === "create-group") {
         await openCreateGroupModal(state);
       } else if (action === "external") {
         await openExternalAgentsModal();
@@ -24124,7 +25013,35 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       ev.stopPropagation();
       const action = btn.dataset.desktopQuickAction;
       desktopQuickMenuOpen = false;
-      if (action === "create-group") {
+      if (action === "ios-create-group") {
+        iosMultiSelectPage = {
+          mode: "group",
+          step: "pick",
+          search: "",
+          groupFilter: "__all__",
+          selected: [],
+          groupName: "",
+          workflowMode: "parallel",
+          batchPrompt: "",
+          batchSending: false,
+          batchProgress: null,
+        };
+        render();
+      } else if (action === "ios-broadcast") {
+        iosMultiSelectPage = {
+          mode: "batch",
+          step: "pick",
+          search: "",
+          groupFilter: "__all__",
+          selected: [],
+          groupName: "",
+          workflowMode: "parallel",
+          batchPrompt: getDefaultBroadcastPrompt(),
+          batchSending: false,
+          batchProgress: null,
+        };
+        render();
+      } else if (action === "create-group") {
         await openCreateGroupModal(state);
       } else if (action === "new-note") {
         await setModal({
@@ -31397,6 +32314,17 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const uuid = row.dataset.switchUuid;
       if (!uuid) return;
       const targetPid = resolveElementProviderId(row, provider.id);
+      if (
+        isIosPlatform(state.platform) &&
+        iosActiveRootTab === "contacts" &&
+        !row.classList.contains("wx-chat-row") &&
+        targetPid !== "api" &&
+        targetPid !== "cli"
+      ) {
+        iosProfileAccountKey = { providerId: targetPid, uuid };
+        render();
+        return;
+      }
       await openAccountSession(targetPid, uuid);
     });
   });
