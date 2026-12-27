@@ -12,48 +12,41 @@
 - **全量 InsetGrouped 表单与设置页**：新增/编辑账号拆分为原生二级选择页（平台、出口节点、时区、高级代理与 Cookie）；设置页 4 分组 + 5 个二级设置页即时持久化，完整支持深浅色、安全区与键盘视口适配。
 - **未签名真机包下载**：前往本仓库 [Releases (`v0.9.15-ios-redesign.1`)](https://github.com/sabercomo/multi-agent-account-manager/releases/tag/v0.9.15-ios-redesign.1) 下载 `account-manager-ios-unsigned.ipa`（需自签安装）。
 
-### 完整账号与会话状态效果预览（设计图模拟数据）
+### 界面与交互预览（满屏示例数据，无空态）
 
-> 以下 6 张展示含多账号、群聊、额度与代理线路的完整界面效果（使用合成示例数据 `example.test`，非真实用户凭据）。
+> 以下页面总览与动图使用合成示例账号数据（`example.test`，非真实用户凭据）展示完整多账号、群聊、额度与代理线路效果；右侧平台拖拽动图为 **iPhone 17 · iOS 26.3 模拟器实录**。
 
 <table>
   <tr>
-    <td align="center"><img src="docs/ios-redesign/design-01-messages-light.png" alt="消息列表（含置顶群聊与同 IP 提醒）" width="190" /><br/><sub>消息列表（浅色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-02-contacts-light.png" alt="联系人分组与实时额度" width="190" /><br/><sub>联系人与额度（浅色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-03-profile-light.png" alt="全屏账号资料页" width="190" /><br/><sub>账号资料页</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-04-chat-light.png" alt="多模型群聊界面" width="190" /><br/><sub>多模型群聊</sub></td>
+    <td align="center" width="50%">
+      <img src="docs/ios-redesign/demo-populated-flow.gif" alt="完整多账号与群聊交互总览" width="260" /><br/>
+      <sub><b>主流程总览（消息 → + 菜单 → 发起群聊 → 群聊 → 联系人 → 资料页 → 更多 → 设置）</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/ios-redesign/demo-platform-drag.gif" alt="平台两组跨组直拖实录" width="260" /><br/>
+      <sub><b>平台两组直拖（iPhone 17 实录：浮起投影 + FLIP 实时让位 + 跨组隐藏）</b></sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/ios-redesign/design-01-messages-light.png" alt="消息列表浅色" width="190" /><br/><sub>消息列表（浅色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-07-plus-menu-light.png" alt="快捷 + 菜单" width="190" /><br/><sub>快捷 + 菜单</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-09-multiselect-light.png" alt="QQ 式发起群聊" width="190" /><br/><sub>QQ 式发起群聊</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-04-chat-light.png" alt="多模型群聊界面" width="190" /><br/><sub>多模型群聊（浅色）</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/ios-redesign/design-02-contacts-light.png" alt="联系人与额度" width="190" /><br/><sub>联系人与额度（浅色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-03-profile-light.png" alt="全屏账号资料页" width="190" /><br/><sub>全屏账号资料页</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-08-more-sheet-light.png" alt="更多自适应半屏弹层" width="190" /><br/><sub>更多半屏弹层</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-10-settings-light.png" alt="设置首页浅色" width="190" /><br/><sub>设置首页（浅色）</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/ios-redesign/design-05-messages-dark.png" alt="消息列表深色" width="190" /><br/><sub>消息列表（深色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/design-06-contacts-dark.png" alt="联系人分组深色" width="190" /><br/><sub>联系人与额度（深色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/07-settings-dark.png" alt="设置首页深色" width="190" /><br/><sub>设置首页（深色实机）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/08-appearance-dark.png" alt="外观二级页深色" width="190" /><br/><sub>外观设置（深色实机）</sub></td>
-  </tr>
-</table>
-
-### 实机交互动图预览（iPhone 17 · iOS 26.3 实录）
-
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/ios-redesign/demo-full-walkthrough.gif" alt="从首页开始的完整交互实录" width="260" /><br/>
-      <sub><b>从消息首页开始的完整交互流程（含平台跨组拖拽）</b></sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/ios-redesign/demo-more-tabbar.gif" alt="更多半屏弹层拖拽与原生底栏联动" width="260" /><br/>
-      <sub><b>「更多」半屏弹层拖拽 &amp; 原生底栏实时联动</b></sub>
-    </td>
-  </tr>
-</table>
-
-### 实机模拟器浅色 / 深色实拍
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/ios-redesign/01-messages-light.png" alt="消息页浅色" width="190" /><br/><sub>消息空态（浅色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/02-messages-plus-light.png" alt="快捷菜单浅色" width="190" /><br/><sub>快捷菜单（浅色）</sub></td>
-    <td align="center"><img src="docs/ios-redesign/03-more-sheet-light.png" alt="更多半屏弹层" width="190" /><br/><sub>更多半屏弹层</sub></td>
-    <td align="center"><img src="docs/ios-redesign/06-platform-drag-dark.png" alt="平台直拖深色" width="190" /><br/><sub>平台直拖（深色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-06-contacts-dark.png" alt="联系人与额度深色" width="190" /><br/><sub>联系人与额度（深色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-11-chat-dark.png" alt="多模型群聊深色" width="190" /><br/><sub>多模型群聊（深色）</sub></td>
+    <td align="center"><img src="docs/ios-redesign/06-platform-drag-dark.png" alt="平台直拖深色实机" width="190" /><br/><sub>平台直拖（深色实机）</sub></td>
   </tr>
 </table>
 
