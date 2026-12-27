@@ -10,27 +10,39 @@
 - **Native-Feel Drag-to-Reorder (Lift + FLIP + Settle)**: Direct two-group cross-section drag in both Platform Picker and the "More" sheet with elevated card shadows, live FLIP sibling displacement, synchronized card height transitions, and smooth landing settle.
 - **Native Messages, Contacts & InsetGrouped Settings**: Two-way message filter, bottom floating glass search bar, compact `+` popover, QQ-style multi-select group/broadcast creation, full-screen account profiles, and instant-persisting iOS Settings subpages in light & dark mode.
 
-### Live Interactive Demos (iPhone 17 · iOS 26.3)
+### Populated UI Design Previews (Synthetic Demo Accounts)
+
+> Rendered with synthetic example accounts (`example.test`) to showcase full multi-account conversations, quota badges, account profiles, and multi-model group chat layouts.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/ios-redesign/design-01-messages-light.png" alt="Messages Light" width="190" /><br/><sub>Messages (Light)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-02-contacts-light.png" alt="Contacts Light" width="190" /><br/><sub>Contacts &amp; Quotas (Light)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-03-profile-light.png" alt="Account Profile" width="190" /><br/><sub>Account Profile</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-04-chat-light.png" alt="Multi-Model Group Chat" width="190" /><br/><sub>Group Chat</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/ios-redesign/design-05-messages-dark.png" alt="Messages Dark" width="190" /><br/><sub>Messages (Dark)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/design-06-contacts-dark.png" alt="Contacts Dark" width="190" /><br/><sub>Contacts &amp; Quotas (Dark)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/07-settings-dark.png" alt="Settings Dark" width="190" /><br/><sub>Settings (Simulator)</sub></td>
+    <td align="center"><img src="docs/ios-redesign/08-appearance-dark.png" alt="Appearance Dark" width="190" /><br/><sub>Appearance (Simulator)</sub></td>
+  </tr>
+</table>
+
+### Live Interactive Demos (iPhone 17 · iOS 26.3 Simulator)
+
+- Unsigned iOS `arm64` IPA download: [Releases (`v0.9.15-ios-redesign.1`)](https://github.com/sabercomo/multi-agent-account-manager/releases/tag/v0.9.15-ios-redesign.1)
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/ios-redesign/demo-platform-drag.gif" alt="Platform two-group FLIP drag reorder" width="260" /><br/>
-      <sub><b>Platform Reorder &amp; Hide (Two-Group Direct Drag)</b></sub>
+      <img src="docs/ios-redesign/demo-full-walkthrough.gif" alt="Full Home-to-Finish interactive walkthrough" width="260" /><br/>
+      <sub><b>Home-to-Finish Interactive Walkthrough &amp; Platform FLIP Drag</b></sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/ios-redesign/demo-more-tabbar.gif" alt="More half-sheet drag and live tab bar sync" width="260" /><br/>
       <sub><b>Adaptive "More" Sheet &amp; Native Tab Bar Sync</b></sub>
     </td>
-  </tr>
-</table>
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/ios-redesign/01-messages-light.png" alt="Messages Light" width="190" /><br/><sub>Messages (Light)</sub></td>
-    <td align="center"><img src="docs/ios-redesign/03-more-sheet-light.png" alt="More Sheet" width="190" /><br/><sub>More Half-Sheet</sub></td>
-    <td align="center"><img src="docs/ios-redesign/06-platform-drag-dark.png" alt="Platform Drag Dark" width="190" /><br/><sub>Platform Drag (Dark)</sub></td>
-    <td align="center"><img src="docs/ios-redesign/07-settings-dark.png" alt="Settings Dark" width="190" /><br/><sub>Settings (Dark)</sub></td>
   </tr>
 </table>
 
