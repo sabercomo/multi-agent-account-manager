@@ -2,7 +2,7 @@
 
 把 Muse、Dot、Cue 等平台的账号放进一本通讯录。可以单独聊，也可以拉进同一个群，让不同的 AI 一起做事。
 
-**[下载 macOS 和 iOS 版](https://github.com/sabercomo/multi-agent-account-manager/releases)**　·　[桌面源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui)　·　[iOS 源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-ui)　·　[上游项目](https://github.com/ldjx7/multi-agent-account-manager)
+**[下载 Windows、macOS 和 iOS 版](https://github.com/sabercomo/multi-agent-account-manager/releases)**　·　[桌面源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui)　·　[iOS 源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-ui)　·　[上游项目](https://github.com/ldjx7/multi-agent-account-manager)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/desktop-t3/desktop-dark.png">
@@ -20,6 +20,15 @@
 ![拖动 Dot 图标、在通讯录调整 Muse 的顺序，再从加号添加一个 Muse 账号](docs/desktop-t3/desktop-flow.gif)
 
 <sub>桌面前端实录 · 可查看 <a href="docs/desktop-t3/platforms-light.png">选择平台</a> 和 <a href="docs/desktop-t3/add-dark.png">填写账号信息</a>。macOS 可单独切换侧栏毛玻璃与实色。</sub>
+
+## Windows · 叠号 T3
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/desktop-t3/windows-dark.png">
+  <img src="docs/desktop-t3/windows-light.png" alt="Windows 版通讯录和多模型群聊。Muse、Dot 与 Cue 一起规划周末散步路线" width="100%">
+</picture>
+
+<sub>Windows 10 上的 T3 前端截图，使用示例账号与对话。 <a href="docs/desktop-t3/windows-light.png">浅色大图</a> · <a href="docs/desktop-t3/windows-dark.png">深色大图</a> · <a href="docs/desktop-t3/windows-platforms.png">添加账号</a></sub>
 
 ## iOS · 消息、联系人和群聊
 
@@ -52,9 +61,9 @@
 
 ## 下载前请看
 
+- **Windows**　[下载 x64 安装包](https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.15-redesign.2/account-manager-windows-t3-x64-setup.exe)（Windows 10 / 11，未签名）。此社区版沿用原版的安装位置和数据目录，覆盖安装前请先备份。需要官方 Pro 功能的用户请保留原版。
 - **macOS**：Apple Silicon，macOS 13 起。解压 ZIP 后使用「叠号 T3」。使用独立数据目录，不会自动导入官方版的账号。仅本地签名，未经 Apple 公证。
 - **iOS**：iOS 16 起。IPA 需自行签名，与上游使用相同的 Bundle ID，覆盖安装前请先备份。
-- **Windows**：桌面改版源码在 [桌面分支](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui)，本次未提供 Windows 安装包。
 
 这是基于 [ldjx7/multi-agent-account-manager](https://github.com/ldjx7/multi-agent-account-manager) 的独立改版，并非上游官方发行版。采用 [Apache-2.0](LICENSE) 许可。各端构建来源与 SHA-256 请查看 [Releases](https://github.com/sabercomo/multi-agent-account-manager/releases)。
 

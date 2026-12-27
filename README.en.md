@@ -2,7 +2,7 @@
 
 Keep your Muse, Dot, Cue and other AI accounts in one contact list. Chat with one at a time, or invite several into a group to work together.
 
-**[Download for macOS and iOS](https://github.com/sabercomo/multi-agent-account-manager/releases)** · [Desktop source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui) · [iOS source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-ui) · [Upstream project](https://github.com/ldjx7/multi-agent-account-manager)
+**[Download for Windows, macOS and iOS](https://github.com/sabercomo/multi-agent-account-manager/releases)** · [Desktop source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui) · [iOS source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-ui) · [Upstream project](https://github.com/ldjx7/multi-agent-account-manager)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/desktop-t3/desktop-dark.png">
@@ -20,6 +20,15 @@ Click **+** in Contacts to choose a platform, add a name and group, then sign in
 ![Move Dot in the sidebar, reorder Muse in Contacts and add a Muse account](docs/desktop-t3/desktop-flow.gif)
 
 <sub>Desktop frontend recording · <a href="docs/desktop-t3/platforms-light.png">Choose a platform</a> · <a href="docs/desktop-t3/add-dark.png">Account details</a>. On macOS, switch between a translucent and a solid sidebar.</sub>
+
+## Windows · Diehao T3
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/desktop-t3/windows-dark.png">
+  <img src="docs/desktop-t3/windows-light.png" alt="Windows contacts and a group chat with Muse, Dot and Cue planning a weekend walk" width="100%">
+</picture>
+
+<sub>T3 frontend on Windows 10 with sample accounts and messages. <a href="docs/desktop-t3/windows-light.png">Light mode</a> · <a href="docs/desktop-t3/windows-dark.png">Dark mode</a> · <a href="docs/desktop-t3/windows-platforms.png">Add an account</a></sub>
 
 ## iOS · Messages, contacts and group chat
 
@@ -52,9 +61,9 @@ Filter unread conversations in Messages, then select and regroup accounts in Con
 
 ## Before installing
 
+- **Windows**　[Download the x64 installer](https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.15-redesign.2/account-manager-windows-t3-x64-setup.exe) for Windows 10 or 11. This unsigned community build uses the same installation and data directories as the upstream app. Back up your data first. Keep the upstream version if you need Pro features.
 - **macOS**: Apple Silicon, macOS 13 or later. Extract the ZIP and open 叠号 T3. The app uses a separate data directory and does not automatically import accounts from the upstream app. Ad hoc signed, not notarized by Apple.
 - **iOS**: iOS 16 or later. Sign the IPA yourself. It shares the upstream bundle ID, so back up your data before replacing an existing installation.
-- **Windows**: The shared UI is on the [desktop branch](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui). This release does not include a Windows installer.
 
 This is an independent fork of [ldjx7/multi-agent-account-manager](https://github.com/ldjx7/multi-agent-account-manager), not an official upstream release. Licensed under [Apache-2.0](LICENSE). See [Releases](https://github.com/sabercomo/multi-agent-account-manager/releases) for source commits and SHA-256 checksums.
 
