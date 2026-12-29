@@ -93,12 +93,14 @@ import {
   bindIosScrollBehaviors,
   captureIosChatRowRects,
   captureIosMotion,
+  clearIosScrollDefer,
   deferIosRender,
   detachIosGestures,
   findIosTopPushedPage,
   getIosTabMeta,
   inferIosNodeRegion,
   inferIosNodeTimezone,
+  isIosGestureOrAnimActive,
   isIosPlatform,
   isIosReduceMotion,
   loadIosContactsGroupMode,
@@ -122,6 +124,7 @@ import {
   type IosMultiSelectState,
   renderIosAccountProfilePage,
   renderIosChatMediaPage,
+  renderIosChatSettingsConfirmSheet,
   renderIosChatSettingsPage,
   renderIosChatTrayPanel,
   renderIosDirectTopicsPage,
@@ -3763,6 +3766,7 @@ nativeTabWindow.__maamNativeTabLayout = (visible, inset, supportsNotice) => {
 };
 nativeTabWindow.__maamNativeTabSelected = (route) => {
   if (snapshot?.platform !== "ios" || modal.kind !== "none" || hasIosOverlayOpen()) return;
+  clearIosScrollDefer();
   if (route === "more") {
     mobileQuickMenuOpen = false;
     iosMsgFilterMenuOpen = false;
@@ -26536,7 +26540,7 @@ function renderMarkdownBlocks(segment: string, memberAliases: string[]): string 
         i++;
       }
       out.push(
-        `<div class="md-table-wrap"><table class="md-table"><thead><tr>${headers
+        `<div class="md-table-wrap" data-ios-hscroll="1"><table class="md-table"><thead><tr>${headers
           .map((h) => `<th>${renderInlineMarkdown(h, memberAliases)}</th>`)
           .join("")}</tr></thead><tbody>${rows
           .map(
@@ -26623,7 +26627,7 @@ function renderMarkdownWithFences(text: string, memberAliases: string[]): string
     }
     const lang = match[1]?.trim() || "text";
     const code = match[2].replace(/\n$/, "");
-    out += `<div class="md-code-block"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(lang)}</span><button class="md-copy-code-btn" type="button">${tHtml("复制代码")}</button></div><pre class="md-pre"><code>${escapeHtml(code)}</code></pre></div>`;
+    out += `<div class="md-code-block" data-ios-hscroll="1"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(lang)}</span><button class="md-copy-code-btn" type="button">${tHtml("复制代码")}</button></div><pre class="md-pre"><code>${escapeHtml(code)}</code></pre></div>`;
     cursor = match.index + match[0].length;
   }
   const tail = text.slice(cursor);
@@ -26635,7 +26639,7 @@ function renderMarkdownWithFences(text: string, memberAliases: string[]): string
     }
     const lang = openMatch[1]?.trim() || "text";
     const code = openMatch[2];
-    out += `<div class="md-code-block"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(lang)}</span><button class="md-copy-code-btn" type="button">${tHtml("复制代码")}</button></div><pre class="md-pre"><code>${escapeHtml(code)}</code></pre></div>`;
+    out += `<div class="md-code-block" data-ios-hscroll="1"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(lang)}</span><button class="md-copy-code-btn" type="button">${tHtml("复制代码")}</button></div><pre class="md-pre"><code>${escapeHtml(code)}</code></pre></div>`;
   } else if (tail) {
     out += renderMarkdownBlocks(tail, memberAliases);
   }
@@ -26738,7 +26742,7 @@ function renderMessageTextWithMentions(content: string, memberAliases: string[])
     }
     const lang = match[1]?.trim() || "text";
     const code = match[2];
-    out += `<div class="md-code-block"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(lang)}</span><button class="md-copy-code-btn" type="button">${tHtml("复制代码")}</button></div><pre class="md-pre"><code>${escapeHtml(code)}</code></pre></div>`;
+    out += `<div class="md-code-block" data-ios-hscroll="1"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(lang)}</span><button class="md-copy-code-btn" type="button">${tHtml("复制代码")}</button></div><pre class="md-pre"><code>${escapeHtml(code)}</code></pre></div>`;
     cursor = match.index + match[0].length;
   }
   if (cursor < normalized.length) {
@@ -26750,7 +26754,7 @@ function renderMessageTextWithMentions(content: string, memberAliases: string[])
       }
       const lang = openMatch[2]?.trim() || "text";
       const code = openMatch[3];
-      out += `<div class="md-code-block"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(lang)}</span><button class="md-copy-code-btn" type="button">${tHtml("复制代码")}</button></div><pre class="md-pre"><code>${escapeHtml(code)}</code></pre></div>`;
+      out += `<div class="md-code-block" data-ios-hscroll="1"><div class="md-code-head"><span class="md-code-lang">${escapeHtml(lang)}</span><button class="md-copy-code-btn" type="button">${tHtml("复制代码")}</button></div><pre class="md-pre"><code>${escapeHtml(code)}</code></pre></div>`;
     } else {
       out += renderPlainTextSegmentWithMuseOptions(tail, memberAliases);
     }
@@ -28197,7 +28201,8 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
 function buildIosChatSettingsBaseHtml(
   snap: ManagerSnapshot,
   target: { mode: "direct" | "group"; key: string },
-  isEng: boolean
+  isEng: boolean,
+  omitConfirmOverlay = false
 ) {
   const csGrp =
     target.mode === "group"
@@ -28298,9 +28303,22 @@ function buildIosChatSettingsBaseHtml(
       iosHistoryQuery !== null || iosDirectTopicsOpen
         ? null
         : iosChatSettingsConfirmAction,
+    omitConfirmOverlay,
   });
+  const confirmOverlayHtml =
+    iosHistoryQuery !== null || iosDirectTopicsOpen || !iosChatSettingsConfirmAction
+      ? ""
+      : renderIosChatSettingsConfirmSheet({
+          state: snap,
+          mode: target.mode,
+          key: target.key,
+          confirmAction: iosChatSettingsConfirmAction,
+          directMeta,
+          english: isEng,
+        });
   return {
     settingsPageHtml,
+    confirmOverlayHtml,
     csGrp,
     isDirectMode,
     csPid,
@@ -28309,6 +28327,73 @@ function buildIosChatSettingsBaseHtml(
     csArchivedTopics,
     csMsgs,
   };
+}
+
+type IosPrewarmedChatPreview = {
+  mode: "direct" | "group";
+  key: string;
+  htmlSig: string;
+  pageEl: HTMLElement;
+  backdropEl: HTMLElement | null;
+  nodes: HTMLElement[];
+};
+let iosPrewarmedChatPreview: IosPrewarmedChatPreview | null = null;
+let iosPrewarmPreviewTimer = 0;
+
+function schedulePrewarmIosChatSettings(
+  snap: ManagerSnapshot,
+  mode: "direct" | "group",
+  key: string
+): void {
+  if (iosPrewarmPreviewTimer) {
+    window.clearTimeout(iosPrewarmPreviewTimer);
+    iosPrewarmPreviewTimer = 0;
+  }
+  const run = () => {
+    iosPrewarmPreviewTimer = 0;
+    if (!snapshot || snapshot.platform !== "ios") return;
+    if (iosChatSettingsOpen || isIosGestureOrAnimActive()) return;
+    const html = buildIosChatSettingsBaseHtml(snap, { mode, key }, getLanguage() === "en", true).settingsPageHtml.trim();
+    if (
+      iosPrewarmedChatPreview &&
+      iosPrewarmedChatPreview.mode === mode &&
+      iosPrewarmedChatPreview.key === key &&
+      iosPrewarmedChatPreview.htmlSig === html
+    ) {
+      return;
+    }
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    const nodes = Array.from(tpl.content.children).filter(
+      (n): n is HTMLElement => n instanceof HTMLElement
+    );
+    const pageEl = nodes.find((n) => n.id === "ios-chat-settings-page");
+    const backdropEl = nodes.find((n) => n.classList.contains("ios-pushed-backdrop")) ?? null;
+    if (!pageEl) return;
+    pageEl.dataset.iosSwipePreview = "1";
+    pageEl.style.pointerEvents = "none";
+    pageEl.style.transform = "translate3d(100%, 0, 0)";
+    if (backdropEl) {
+      backdropEl.dataset.iosSwipePreview = "1";
+      backdropEl.style.opacity = "0";
+    }
+    iosPrewarmedChatPreview = { mode, key, htmlSig: html, pageEl, backdropEl, nodes };
+  };
+  iosPrewarmPreviewTimer = window.setTimeout(run, 220);
+}
+
+// Persistent iOS Root Tab panel cache to avoid DOM rebuilds on tab switches (P0-4).
+const iosCachedTabPanels = new Map<IosRootTabId, { el: HTMLElement; sig: string; scrollTop: number }>();
+
+function invalidateIosCachedTab(tabId?: IosRootTabId): void {
+  if (tabId) {
+    const entry = iosCachedTabPanels.get(tabId);
+    if (entry) entry.sig = "";
+  } else {
+    iosCachedTabPanels.forEach((entry) => {
+      entry.sig = "";
+    });
+  }
 }
 
 function makeIosChatSwipeLeftPush(
@@ -28324,6 +28409,10 @@ function makeIosChatSwipeLeftPush(
     const mode = btn?.dataset.iosOpenChatSettings === "group" ? "group" : btn?.dataset.iosOpenChatSettings === "direct" ? "direct" : fallbackMode;
     return { mode, key };
   };
+  const initialTarget = resolveTarget();
+  if (initialTarget) {
+    schedulePrewarmIosChatSettings(snap, initialTarget.mode, initialTarget.key);
+  }
   return {
     canPush: () =>
       Boolean(
@@ -28336,14 +28425,41 @@ function makeIosChatSwipeLeftPush(
     createPreview: () => {
       const target = resolveTarget();
       const host = root.querySelector<HTMLElement>(".wx-mobile");
-      if (!target || !host || host.querySelector('[data-ios-swipe-preview="1"]')) return null;
-      const tpl = document.createElement("template");
-      tpl.innerHTML = buildIosChatSettingsBaseHtml(snap, target, getLanguage() === "en").settingsPageHtml.trim();
-      const nodes = Array.from(tpl.content.children).filter(
-        (n): n is HTMLElement => n instanceof HTMLElement
-      );
-      const previewPage = nodes.find((n) => n.id === "ios-chat-settings-page");
-      const previewBackdrop = nodes.find((n) => n.classList.contains("ios-pushed-backdrop")) ?? null;
+      if (!target || !host) return null;
+      // Reuse already-mounted preview during mid-rebound interruption (P1-3).
+      const mountedPage = host.querySelector<HTMLElement>('#ios-chat-settings-page[data-ios-swipe-preview="1"]');
+      if (mountedPage) {
+        const mountedBackdrop = host.querySelector<HTMLElement>('.ios-pushed-backdrop[data-ios-swipe-preview="1"]');
+        const mountedNodes = [mountedBackdrop, mountedPage].filter((n): n is HTMLElement => Boolean(n));
+        return {
+          pageEl: mountedPage,
+          backdropEl: mountedBackdrop,
+          cleanup: () => {
+            for (const n of mountedNodes) n.remove();
+          },
+        };
+      }
+      // Prefer idle pre-warmed detached nodes so touchmove frame #1 does 0 HTML parsing (P0-5).
+      let nodes: HTMLElement[];
+      let previewPage: HTMLElement | undefined;
+      let previewBackdrop: HTMLElement | null;
+      if (
+        iosPrewarmedChatPreview &&
+        iosPrewarmedChatPreview.mode === target.mode &&
+        iosPrewarmedChatPreview.key === target.key
+      ) {
+        nodes = iosPrewarmedChatPreview.nodes;
+        previewPage = iosPrewarmedChatPreview.pageEl;
+        previewBackdrop = iosPrewarmedChatPreview.backdropEl;
+      } else {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = buildIosChatSettingsBaseHtml(snap, target, getLanguage() === "en", true).settingsPageHtml.trim();
+        nodes = Array.from(tpl.content.children).filter(
+          (n): n is HTMLElement => n instanceof HTMLElement
+        );
+        previewPage = nodes.find((n) => n.id === "ios-chat-settings-page");
+        previewBackdrop = nodes.find((n) => n.classList.contains("ios-pushed-backdrop")) ?? null;
+      }
       if (!previewPage) return null;
       previewPage.dataset.iosSwipePreview = "1";
       previewPage.style.pointerEvents = "none";
@@ -28357,6 +28473,8 @@ function makeIosChatSwipeLeftPush(
         pageEl: previewPage,
         backdropEl: previewBackdrop,
         cleanup: () => {
+          previewPage!.style.transform = "translate3d(100%, 0, 0)";
+          if (previewBackdrop) previewBackdrop.style.opacity = "0";
           for (const n of nodes) n.remove();
         },
       };
@@ -28668,6 +28786,7 @@ function render(): void {
             english: isEng,
           })
         : "";
+    let iosChatSettingsActionSheetHtml = "";
     const iosChatSettingsHtml =
       onIosRoot &&
       iosChatSettingsOpen &&
@@ -28686,6 +28805,7 @@ function render(): void {
         ? (() => {
             const {
               settingsPageHtml,
+              confirmOverlayHtml,
               csGrp,
               isDirectMode,
               csPid,
@@ -28693,7 +28813,8 @@ function render(): void {
               csDirectRec,
               csArchivedTopics,
               csMsgs,
-            } = buildIosChatSettingsBaseHtml(snapshot, iosChatSettingsOpen, isEng);
+            } = buildIosChatSettingsBaseHtml(snapshot, iosChatSettingsOpen, isEng, true);
+            iosChatSettingsActionSheetHtml = confirmOverlayHtml;
             if (csGrp && iosHistoryQuery !== null) {
               return `${settingsPageHtml}
                 <div class="ios-pushed-backdrop ios-chat-history-backdrop"></div>
@@ -28834,27 +28955,164 @@ function render(): void {
               <span class="mobile-nav-label">${tHtml("我")}</span>
             </button>
         `;
-      root.innerHTML = `
-        <div class="mobile-shell mobile-im-shell wx-mobile ${onIosRoot && iosActiveRootTab === "messages" ? "is-ios-messages-tab" : ""}">
-          <div class="lg-blobs lg-blobs-mobile" aria-hidden="true">
-            <div class="lg-blob lg-blob-1"></div>
-            <div class="lg-blob lg-blob-2"></div>
-            <div class="lg-blob lg-blob-3"></div>
+      let iosSkipFullBindEvents = false;
+      let iosStashedSlots: Array<{
+        slot: HTMLElement;
+        frag: DocumentFragment;
+        scrolls: Array<{ el: HTMLElement; top: number }>;
+      }> = [];
+      if (onIosRoot) {
+        let shellEl = root.querySelector<HTMLElement>(':scope > .wx-mobile[data-ios-shell="1"]');
+        if (!shellEl) {
+          iosCachedTabPanels.clear();
+          root.innerHTML = `
+            <div class="mobile-shell mobile-im-shell wx-mobile" data-ios-shell="1">
+              <div class="lg-blobs lg-blobs-mobile" aria-hidden="true">
+                <div class="lg-blob lg-blob-1"></div>
+                <div class="lg-blob lg-blob-2"></div>
+                <div class="lg-blob lg-blob-3"></div>
+              </div>
+              <div class="mobile-im-body" id="ios-root-tabs-host"></div>
+              <nav class="mobile-bottom-nav" id="ios-fallback-nav" data-lg-lens-axis="x" aria-label="${tHtml("主导航")}"></nav>
+              <div id="ios-group-stage-slot" class="ios-slot-contents"></div>
+              <div id="ios-toast-slot" class="ios-slot-contents"></div>
+              <div id="ios-chat-settings-slot" class="ios-slot-contents"></div>
+              <div id="ios-secondary-pages-slot" class="ios-slot-contents"></div>
+              <div id="ios-overlay-root" class="ios-slot-contents">
+                <div id="ios-modal-slot" class="ios-slot-contents"></div>
+                <div id="ios-sheets-slot" class="ios-slot-contents"></div>
+              </div>
+            </div>
+          `;
+          shellEl = root.querySelector<HTMLElement>(':scope > .wx-mobile[data-ios-shell="1"]');
+        }
+        if (shellEl) {
+          shellEl.classList.toggle("is-ios-messages-tab", iosActiveRootTab === "messages");
+          const tabsHost = shellEl.querySelector<HTMLElement>("#ios-root-tabs-host")!;
+          const navSlot = shellEl.querySelector<HTMLElement>("#ios-fallback-nav")!;
+          const groupStageSlot = shellEl.querySelector<HTMLElement>("#ios-group-stage-slot")!;
+          const toastSlot = shellEl.querySelector<HTMLElement>("#ios-toast-slot")!;
+          const chatSettingsSlot = shellEl.querySelector<HTMLElement>("#ios-chat-settings-slot")!;
+          const secondarySlot = shellEl.querySelector<HTMLElement>("#ios-secondary-pages-slot")!;
+          const modalSlot = shellEl.querySelector<HTMLElement>("#ios-modal-slot")!;
+          const sheetsSlot = shellEl.querySelector<HTMLElement>("#ios-sheets-slot")!;
+
+          if (selectionSheet) tabsHost.setAttribute("inert", "");
+          else tabsHost.removeAttribute("inert");
+          navSlot.classList.toggle(
+            "is-hidden-for-batch",
+            Boolean(chatMultiSelectMode || iosChatSelection || showMobileGroupStage)
+          );
+
+          // 1) Root Tab reuse cache (P0-4): avoid rebuilding DOM when switching back to a cached tab.
+          const currentMountedPanel = tabsHost.firstElementChild as HTMLElement | null;
+          const prevTabId = currentMountedPanel?.dataset.iosTabPanel as IosRootTabId | undefined;
+          if (currentMountedPanel && prevTabId && prevTabId !== iosActiveRootTab) {
+            const prevEntry = iosCachedTabPanels.get(prevTabId);
+            const prevScroll = currentMountedPanel.querySelector<HTMLElement>(".mobile-im-scroll, .ios-scroll");
+            if (prevEntry && prevScroll) {
+              prevEntry.scrollTop = prevScroll.scrollTop;
+            }
+          }
+          let tabPanelChanged = false;
+          const cachedTab = iosCachedTabPanels.get(iosActiveRootTab);
+          if (cachedTab && cachedTab.sig === mobileBodyHtml) {
+            if (tabsHost.firstElementChild !== cachedTab.el) {
+              tabsHost.replaceChildren(cachedTab.el);
+              const restoredScroll = cachedTab.el.querySelector<HTMLElement>(".mobile-im-scroll, .ios-scroll");
+              if (restoredScroll) restoredScroll.scrollTop = cachedTab.scrollTop;
+            }
+          } else {
+            const panel = document.createElement("div");
+            panel.className = "ios-tab-panel";
+            panel.dataset.iosTabPanel = iosActiveRootTab;
+            panel.innerHTML = mobileBodyHtml;
+            tabsHost.replaceChildren(panel);
+            iosCachedTabPanels.set(iosActiveRootTab, {
+              el: panel,
+              sig: mobileBodyHtml,
+              scrollTop: 0,
+            });
+            tabPanelChanged = true;
+          }
+
+          // 2) Diff every independent slot so overlays/ActionSheets/sheets never rebuild underlying pages.
+          const nextModalHtml = renderModal(snapshot, provider);
+          const nextSecondaryHtml = `${iosChatMediaHtml}${iosProfileHtml}${iosMultiSelectHtml}${iosAboutOpen ? renderIosAboutPage(snapshot) : ""}`;
+          const nextSheetsHtml = `${selectionSheet}${iosMoreHtml}${pendingIosGroupCollabSheetHtml}${iosChatSettingsActionSheetHtml}`;
+          const nextToastHtml = `${renderDesktopNoticeToast(snapshot)}${renderDownloadToast()}`;
+
+          const slotEntries: Array<[HTMLElement, string]> = [
+            [navSlot, fallbackNavHtml],
+            [groupStageSlot, iosGroupStageHtml],
+            [toastSlot, nextToastHtml],
+            [chatSettingsSlot, iosChatSettingsHtml],
+            [secondarySlot, nextSecondaryHtml],
+            [modalSlot, nextModalHtml],
+            [sheetsSlot, nextSheetsHtml],
+          ];
+          let anySlotChanged = tabPanelChanged;
+          const unchangedForBind: HTMLElement[] = [];
+          if (!tabPanelChanged) unchangedForBind.push(tabsHost);
+          for (const [slotEl, nextHtml] of slotEntries) {
+            const slotSig = nextHtml.replace(/\s+just-opened\b/g, "");
+            if (slotEl.dataset.iosSlotSig !== slotSig) {
+              slotEl.innerHTML = nextHtml;
+              slotEl.dataset.iosSlotSig = slotSig;
+              anySlotChanged = true;
+            } else if (slotEl.childNodes.length > 0) {
+              unchangedForBind.push(slotEl);
+            }
+          }
+
+          if (!anySlotChanged) {
+            iosSkipFullBindEvents = true;
+          } else {
+            // Synchronously stash unchanged slots during bindEvents so document.querySelector
+            // only binds freshly-created DOM nodes (0 duplicate listeners, 0 paints in between).
+            const activeEl = document.activeElement;
+            for (const slot of unchangedForBind) {
+              if (activeEl && slot.contains(activeEl)) continue;
+              const scrolls: Array<{ el: HTMLElement; top: number }> = [];
+              slot.querySelectorAll<HTMLElement>(".mobile-im-scroll, .ios-scroll, .group-messages").forEach((sc) => {
+                if (sc.scrollTop > 0) scrolls.push({ el: sc, top: sc.scrollTop });
+              });
+              const frag = document.createDocumentFragment();
+              while (slot.firstChild) frag.appendChild(slot.firstChild);
+              iosStashedSlots.push({ slot, frag, scrolls });
+            }
+          }
+          if (!iosSkipFullBindEvents) {
+            bindEvents(snapshot, provider);
+          }
+          // Restore stashed unchanged slots immediately before any layout/gesture/paint step.
+          for (const item of iosStashedSlots) {
+            item.slot.appendChild(item.frag);
+            for (const s of item.scrolls) s.el.scrollTop = s.top;
+          }
+        }
+      } else {
+        root.innerHTML = `
+          <div class="mobile-shell mobile-im-shell wx-mobile">
+            <div class="lg-blobs lg-blobs-mobile" aria-hidden="true">
+              <div class="lg-blob lg-blob-1"></div>
+              <div class="lg-blob lg-blob-2"></div>
+              <div class="lg-blob lg-blob-3"></div>
+            </div>
+            <div class="mobile-im-body"${selectionSheet ? " inert" : ""}>${mobileBodyHtml}</div>
+            <nav class="mobile-bottom-nav" data-lg-lens-axis="x" aria-label="${tHtml("主导航")}">
+              ${fallbackNavHtml}
+            </nav>
+            ${iosGroupStageHtml}
+            ${selectionSheet}
+            ${renderDesktopNoticeToast(snapshot)}
+            ${renderDownloadToast()}
+            ${renderModal(snapshot, provider)}
+            ${iosOverlayBundleHtml}
+            ${pendingIosGroupCollabSheetHtml}
           </div>
-          <div class="mobile-im-body"${selectionSheet ? " inert" : ""}>${mobileBodyHtml}</div>
-          <nav class="mobile-bottom-nav${onIosRoot && (chatMultiSelectMode || iosChatSelection || showMobileGroupStage) ? " is-hidden-for-batch" : ""}" data-lg-lens-axis="x" aria-label="${tHtml("主导航")}">
-            ${fallbackNavHtml}
-          </nav>
-          ${iosGroupStageHtml}
-          ${selectionSheet}
-          ${renderDesktopNoticeToast(snapshot)}
-          ${renderDownloadToast()}
-          ${onIosRoot && iosAboutOpen ? renderIosAboutPage(snapshot) : ""}
-          ${renderModal(snapshot, provider)}
-          ${iosOverlayBundleHtml}
-          ${pendingIosGroupCollabSheetHtml}
-        </div>
-      `;
+        `;
+      }
       finishMotion?.();
       if (iosMoreSheetJustOpened) iosMoreSheetJustOpened = false;
       if (iosGroupCollabSheetJustOpened) iosGroupCollabSheetJustOpened = false;
@@ -28942,7 +29200,9 @@ function render(): void {
     syncDesktopLeftPaneWidthToBackend(false);
   }
 
-  bindEvents(snapshot, provider);
+  if (!isIosPlatform(snapshot.platform)) {
+    bindEvents(snapshot, provider);
+  }
   const iosBatchDockActive =
     isIosPlatform(snapshot.platform) &&
     (chatMultiSelectMode || iosChatSelection !== null);
@@ -29068,6 +29328,8 @@ function render(): void {
     // Auto-resize iOS direct & group chat textareas (38px -> 136px)
     document.querySelectorAll<HTMLTextAreaElement>("#cue-direct-input, #group-chat-input").forEach((ta) => {
       autoResizeChatInput(ta);
+      if (ta.dataset.iosAutoResizeBound === "1") return;
+      ta.dataset.iosAutoResizeBound = "1";
       ta.addEventListener("input", () => autoResizeChatInput(ta));
       ta.addEventListener("focus", () => {
         if (iosChatTrayOpen) {
@@ -29082,9 +29344,9 @@ function render(): void {
       returnPage.querySelector("#modal-cancel-btn")?.removeAttribute("id");
       returnPage.querySelector(".chat-tray-panel")?.remove();
       returnPage.querySelector(".chat-plus-btn.open")?.classList.remove("open");
-      const activeModalEl = root.querySelector(".wx-mobile > .inline-modal");
+      const activeModalEl = root.querySelector("#ios-modal-slot > .inline-modal, .wx-mobile > .inline-modal");
       if (activeModalEl) activeModalEl.before(returnPage);
-      else root.querySelector(".wx-mobile")?.append(returnPage);
+      else (root.querySelector("#ios-modal-slot") ?? root.querySelector(".wx-mobile"))?.append(returnPage);
     }
     // Priority 1: Draggable bottom sheets (always topmost above pushed pages)
     const actionSheet = root.querySelector<HTMLElement>(".ios-as-backdrop");
@@ -31596,14 +31858,18 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (!grp) return;
     void openEditGroupModal(grp);
   });
-  document.querySelector("#ios-cs-pin-toggle")?.addEventListener("click", () => {
+  document.querySelector("#ios-cs-pin-toggle")?.addEventListener("click", (ev) => {
     if (!iosChatSettingsOpen) return;
     const pinId =
       iosChatSettingsOpen.mode === "group"
         ? `group:${iosChatSettingsOpen.key}`
         : `acc:${iosChatSettingsOpen.key}`;
     toggleDesktopPin(pinId);
-    render();
+    const pinnedNow = desktopPinnedIds.has(pinId);
+    const btn = ev.currentTarget as HTMLElement;
+    btn.classList.toggle("on", pinnedNow);
+    btn.setAttribute("aria-checked", String(pinnedNow));
+    invalidateIosCachedTab("messages");
   });
   document.querySelector("#ios-cs-new-topic-btn")?.addEventListener("click", () => {
     if (!iosChatSettingsOpen || iosChatSettingsOpen.mode !== "group") return;
@@ -46724,7 +46990,8 @@ async function bootstrap(): Promise<void> {
     clearPendingStreamRenders();
     if (
       modal.kind === "none" &&
-      document.activeElement?.id === "group-chat-input" &&
+      (document.activeElement?.id === "group-chat-input" ||
+        (isIosPlatform(nextSnapshot.platform) && !iosChatSettingsOpen && !iosGroupCollabSheetOpen)) &&
       viewMode === "groups" &&
       prevSnapshot &&
       prevSnapshot.activeGroupId &&
@@ -47671,12 +47938,12 @@ async function bootstrap(): Promise<void> {
         }
       };
       requestAnimationFrame(doScroll);
-      window.setTimeout(doScroll, 120);
     };
     const clearIosKbState = () => {
       document.documentElement.classList.remove("ios-kb-open");
       document.documentElement.style.removeProperty("--ios-vv-height");
       document.documentElement.style.removeProperty("--ios-vv-top");
+      document.documentElement.style.removeProperty("--ios-kb-height");
     };
     const syncNativeTabVisibilityForSearch = (searchActive: boolean) => {
       if (snapshot?.platform !== "ios") return;
@@ -47745,6 +48012,9 @@ async function bootstrap(): Promise<void> {
         clearIosKbState();
         return;
       }
+      if (snapshot?.platform === "ios" && isIosGestureOrAnimActive()) {
+        return;
+      }
       const vv = window.visualViewport;
       if (!vv) return;
       const activeEl = document.activeElement as HTMLElement | null;
@@ -47764,11 +48034,11 @@ async function bootstrap(): Promise<void> {
         if ((onIos || activeEl?.closest(".im-actions, .im-search, .msg-bottom-dock")) && window.scrollY !== 0) {
           window.scrollTo(0, 0);
         }
+        const vvH = Math.round(Math.min(vv.height, nativeKeyboardTop || vv.height) / zoom);
+        const kbH = Math.max(0, Math.round(window.innerHeight / zoom - vvH));
         document.documentElement.classList.add("ios-kb-open");
-        document.documentElement.style.setProperty(
-          "--ios-vv-height",
-          `${Math.round(Math.min(vv.height, nativeKeyboardTop || vv.height) / zoom)}px`
-        );
+        document.documentElement.style.setProperty("--ios-vv-height", `${vvH}px`);
+        document.documentElement.style.setProperty("--ios-kb-height", `${kbH}px`);
         document.documentElement.style.setProperty(
           "--ios-vv-top",
           onIos ? "0px" : `${Math.max(0, Math.round(vv.offsetTop / zoom))}px`
@@ -47815,7 +48085,11 @@ async function bootstrap(): Promise<void> {
         if (window.scrollY !== 0) window.scrollTo(0, 0);
         syncNativeTabVisibilityForSearch(true);
       }
-      window.setTimeout(syncIosViewport, 80);
+      if (snapshot?.platform !== "ios") {
+        window.setTimeout(syncIosViewport, 80);
+      } else {
+        scheduleSyncIosViewport();
+      }
     });
     document.addEventListener("focusout", (ev) => {
       const target = ev.target as HTMLElement | null;

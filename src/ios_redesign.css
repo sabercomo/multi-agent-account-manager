@@ -1483,9 +1483,32 @@
   color: var(--ios-label-primary);
   overflow: hidden;
   touch-action: pan-y;
-  will-change: transform;
   pointer-events: auto;
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
+}
+
+:root[data-platform="ios"] .ios-slot-contents {
+  display: contents;
+}
+
+:root[data-platform="ios"] .ios-tab-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+}
+
+:root[data-platform="ios"] .ios-tab-panel[hidden] {
+  display: none !important;
+}
+
+:root[data-platform="ios"] .is-swiping,
+:root[data-platform="ios"] .is-swiping-under,
+:root[data-platform="ios"] .ios-anim-active,
+:root[data-platform="ios"] .ios-sheet-dragging {
+  will-change: transform;
 }
 
 /* Upgrade existing full-screen mobile modals inside .wx-mobile to edge-to-edge HIG */
@@ -1519,7 +1542,6 @@
   flex-direction: column;
   overflow: hidden;
   touch-action: pan-y;
-  will-change: transform;
   animation: none !important;
 }
 
@@ -1596,7 +1618,6 @@
   box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.22);
   padding: 22px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
   overflow-y: auto;
-  will-change: transform;
 }
 
 :root[data-platform="ios"] .wx-mobile .inline-modal.ios-sheet-modal.animate-in > .modal-card {
@@ -2350,19 +2371,7 @@
   background: var(--ios-bg-elevated) !important;
 }
 
-/* Pause heavy backdrop blur strictly while push/pop/swipe/drag transitions are in flight. */
-:root[data-platform="ios"].ios-animating .ios-navbar,
-:root[data-platform="ios"].ios-animating .ios-popover,
-:root[data-platform="ios"].ios-animating .ios-as-card,
-:root[data-platform="ios"].ios-animating .wx-batch-bar,
-:root[data-platform="ios"].ios-animating .msg-bottom-search,
-:root[data-platform="ios"].ios-animating .ios-batch-dock,
-:root[data-platform="ios"].ios-animating .profile-bottom-bar,
-:root[data-platform="ios"].ios-animating .ios-account-bottom-bar,
-:root[data-platform="ios"].ios-animating .modal-footer {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
+/* P1-1: Removed :root.ios-animating global style-invalidation rule; active surfaces promote individually via .ios-anim-active. */
 
 @media (prefers-reduced-transparency: reduce) {
   :root[data-platform="ios"] .ios-navbar,
@@ -3739,62 +3748,62 @@
   font-size: calc(15px * min(var(--ios-font-scale, 1), 1.1));
 }
 
-/* Beat .wx-mobile > *:not(...) (0,5,0) so full-screen pushed overlays & sheets stay fixed */
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop {
+/* Beat .wx-mobile > *:not(...) (0,5,0) so full-screen pushed overlays & sheets stay fixed across sibling slots */
+:root[data-platform="ios"] :is(.wx-mobile, #ios-group-stage-slot, #ios-chat-settings-slot, #ios-secondary-pages-slot, #ios-overlay-root, #ios-modal-slot, #ios-sheets-slot) > .ios-pushed-backdrop {
   position: fixed !important;
   inset: 0 !important;
   z-index: 105 !important;
 }
 
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-page {
+:root[data-platform="ios"] :is(.wx-mobile, #ios-group-stage-slot, #ios-chat-settings-slot, #ios-secondary-pages-slot, #ios-overlay-root, #ios-modal-slot, #ios-sheets-slot) > .ios-pushed-page {
   position: fixed !important;
   inset: 0 !important;
   z-index: 106 !important;
 }
 
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-group-chat-page),
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-direct-chat-page) { z-index: 89 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-group-chat-page,
-:root[data-platform="ios"] .wx-mobile > #ios-direct-chat-page { z-index: 90 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-chat-settings-page) { z-index: 93 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-chat-settings-page { z-index: 94 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-chat-history-page),
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-direct-topics-page) { z-index: 95 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-chat-history-page,
-:root[data-platform="ios"] .wx-mobile > #ios-direct-topics-page { z-index: 96 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-chat-media-page) { z-index: 97 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-chat-media-page { z-index: 98 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-account-profile-page),
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-about-page) { z-index: 99 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-account-profile-page,
-:root[data-platform="ios"] .wx-mobile > #ios-about-page { z-index: 100 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-multiselect-page) { z-index: 101 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-multiselect-page { z-index: 102 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-multiselect-config-page) { z-index: 103 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-multiselect-config-page { z-index: 104 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-group-edit-page) { z-index: 105 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-group-edit-page { z-index: 106 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-account-page) { z-index: 105 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-account-page { z-index: 106 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-welfare-page) { z-index: 105 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-welfare-page { z-index: 106 !important; }
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-group-files-page),
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-group-knowledge-page),
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-note-editor-page),
-:root[data-platform="ios"] .wx-mobile > .ios-pushed-backdrop:has(+ #ios-media-preview-page) { z-index: 105 !important; }
-:root[data-platform="ios"] .wx-mobile > #ios-group-files-page,
-:root[data-platform="ios"] .wx-mobile > #ios-group-knowledge-page,
-:root[data-platform="ios"] .wx-mobile > #ios-note-editor-page,
-:root[data-platform="ios"] .wx-mobile > #ios-media-preview-page { z-index: 106 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-group-stage-slot, #ios-modal-slot) > .ios-pushed-backdrop:has(+ #ios-group-chat-page),
+:root[data-platform="ios"] :is(.wx-mobile, #ios-group-stage-slot, #ios-modal-slot) > .ios-pushed-backdrop:has(+ #ios-direct-chat-page) { z-index: 89 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-group-stage-slot, #ios-modal-slot) > #ios-group-chat-page,
+:root[data-platform="ios"] :is(.wx-mobile, #ios-group-stage-slot, #ios-modal-slot) > #ios-direct-chat-page { z-index: 90 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-chat-settings-slot) > .ios-pushed-backdrop:has(+ #ios-chat-settings-page) { z-index: 93 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-chat-settings-slot) > #ios-chat-settings-page { z-index: 94 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-chat-settings-slot) > .ios-pushed-backdrop:has(+ #ios-chat-history-page),
+:root[data-platform="ios"] :is(.wx-mobile, #ios-chat-settings-slot) > .ios-pushed-backdrop:has(+ #ios-direct-topics-page) { z-index: 95 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-chat-settings-slot) > #ios-chat-history-page,
+:root[data-platform="ios"] :is(.wx-mobile, #ios-chat-settings-slot) > #ios-direct-topics-page { z-index: 96 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > .ios-pushed-backdrop:has(+ #ios-chat-media-page) { z-index: 97 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > #ios-chat-media-page { z-index: 98 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > .ios-pushed-backdrop:has(+ #ios-account-profile-page),
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > .ios-pushed-backdrop:has(+ #ios-about-page) { z-index: 99 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > #ios-account-profile-page,
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > #ios-about-page { z-index: 100 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > .ios-pushed-backdrop:has(+ #ios-multiselect-page) { z-index: 101 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > #ios-multiselect-page { z-index: 102 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > .ios-pushed-backdrop:has(+ #ios-multiselect-config-page) { z-index: 103 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-secondary-pages-slot) > #ios-multiselect-config-page { z-index: 104 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > .ios-pushed-backdrop:has(+ #ios-group-edit-page) { z-index: 105 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > #ios-group-edit-page { z-index: 106 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > .ios-pushed-backdrop:has(+ #ios-account-page) { z-index: 105 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > #ios-account-page { z-index: 106 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > .ios-pushed-backdrop:has(+ #ios-welfare-page) { z-index: 105 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > #ios-welfare-page { z-index: 106 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > .ios-pushed-backdrop:has(+ #ios-group-files-page),
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > .ios-pushed-backdrop:has(+ #ios-group-knowledge-page),
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > .ios-pushed-backdrop:has(+ #ios-note-editor-page),
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > .ios-pushed-backdrop:has(+ #ios-media-preview-page) { z-index: 105 !important; }
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > #ios-group-files-page,
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > #ios-group-knowledge-page,
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > #ios-note-editor-page,
+:root[data-platform="ios"] :is(.wx-mobile, #ios-modal-slot) > #ios-media-preview-page { z-index: 106 !important; }
 
-:root[data-platform="ios"] .wx-mobile > .v2-sheet-backdrop,
-:root[data-platform="ios"] .wx-mobile > #ios-group-collab-backdrop {
+:root[data-platform="ios"] :is(.wx-mobile, #ios-overlay-root, #ios-sheets-slot) > .v2-sheet-backdrop,
+:root[data-platform="ios"] :is(.wx-mobile, #ios-overlay-root, #ios-sheets-slot) > #ios-group-collab-backdrop {
   position: fixed !important;
   inset: 0 !important;
   z-index: 120 !important;
 }
 
-:root[data-platform="ios"] .wx-mobile > #ios-batch-status-backdrop {
+:root[data-platform="ios"] :is(.wx-mobile, #ios-overlay-root, #ios-sheets-slot) > #ios-batch-status-backdrop {
   position: fixed !important;
   inset: 0 !important;
   z-index: 130 !important;
@@ -3825,7 +3834,7 @@
   background: var(--ios-bg-elevated);
 }
 
-:root[data-platform="ios"] .wx-mobile > #ios-more-backdrop {
+:root[data-platform="ios"] :is(.wx-mobile, #ios-overlay-root, #ios-sheets-slot) > #ios-more-backdrop {
   position: fixed !important;
   inset: 0 !important;
   z-index: 120 !important;
@@ -4745,19 +4754,39 @@
   -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(180%);
 }
 
-/* Keep pushed form actions inside the visible WKWebView keyboard viewport. */
-:root.ios-kb-open[data-platform="ios"] .wx-mobile .inline-modal.ios-sheet-modal,
-:root.ios-kb-open[data-platform="ios"] .wx-mobile .inline-modal.ios-fullscreen-modal,
-:root.ios-kb-open[data-platform="ios"] .wx-mobile .ios-pushed-page {
+/* P1-2: GPU-composited keyboard shift (no full-page height transition reflow on .ios-pushed-page). */
+:root.ios-kb-open[data-platform="ios"] .wx-mobile .inline-modal.ios-sheet-modal {
   top: var(--ios-vv-top, 0px) !important;
   bottom: auto !important;
   height: var(--ios-vv-height, 100%) !important;
 }
 
-:root.ios-kb-animating[data-platform="ios"] .wx-mobile .inline-modal.ios-sheet-modal,
-:root.ios-kb-animating[data-platform="ios"] .wx-mobile .inline-modal.ios-fullscreen-modal,
-:root.ios-kb-animating[data-platform="ios"] .wx-mobile .ios-pushed-page {
-  transition: height var(--ios-kb-dur, 250ms) var(--ios-kb-ease, cubic-bezier(0.38, 0.7, 0.125, 1));
+:root[data-platform="ios"] .wx-mobile .im-thread .group-composer {
+  transform: translate3d(0, calc(-1 * var(--ios-kb-height, 0px)), 0);
+}
+
+:root.ios-kb-animating[data-platform="ios"] .wx-mobile .im-thread .group-composer,
+:root.ios-kb-animating[data-platform="ios"] .wx-mobile .ios-note-bottom-bar,
+:root.ios-kb-animating[data-platform="ios"] .wx-mobile .ios-account-bottom-bar {
+  transition: transform var(--ios-kb-dur, 250ms) var(--ios-kb-ease, cubic-bezier(0.38, 0.7, 0.125, 1));
+  will-change: transform;
+}
+
+:root.ios-kb-open[data-platform="ios"] .wx-mobile .im-thread .group-messages {
+  padding-bottom: calc(16px + var(--ios-kb-height, 0px));
+}
+
+:root.ios-kb-open[data-platform="ios"] .wx-mobile .ios-pushed-page:not(#ios-group-chat-page):not(#ios-direct-chat-page) > .ios-scroll {
+  padding-bottom: calc(36px + var(--ios-kb-height, 0px));
+}
+
+:root.ios-kb-open[data-platform="ios"] .wx-mobile .ios-note-editor-page > .ios-scroll {
+  padding-bottom: calc(92px + var(--ios-kb-height, 0px));
+}
+
+:root.ios-kb-open[data-platform="ios"] .wx-mobile .ios-note-bottom-bar,
+:root.ios-kb-open[data-platform="ios"] .wx-mobile .ios-account-bottom-bar {
+  transform: translate3d(0, calc(-1 * var(--ios-kb-height, 0px)), 0);
 }
 
 /* ===== v10 Real-Device Regression Fixes & Apple HIG Polish ===== */

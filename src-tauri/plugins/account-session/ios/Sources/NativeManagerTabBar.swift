@@ -33,6 +33,8 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
   private var noticeInset: CGFloat = 0
   private var noticeAtTop = false
   private var interactivePopProgress: CGFloat?
+  private var interactiveSessionActive = false
+  private var lastInteractiveProgress: CGFloat = -1
   private var activeVisibilityAnimator: UIViewPropertyAnimator?
   private var visibilityAnimSeq: UInt64 = 0
   private var lastLayout: String?
@@ -153,6 +155,8 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     requestedVisible = false
     keyboardVisible = false
     interactivePopProgress = nil
+    interactiveSessionActive = false
+    lastInteractiveProgress = -1
   }
 
   private static func defaultSymbol(for id: String) -> String {
@@ -346,31 +350,54 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     guard let overlay, let tabs = controller else { return }
     if keyboardVisible {
       interactivePopProgress = nil
+      interactiveSessionActive = false
+      lastInteractiveProgress = -1
       return
     }
     guard let rawProgress else {
-      let hadInteractive = interactivePopProgress != nil
+      let hadInteractive = interactivePopProgress != nil || interactiveSessionActive
       interactivePopProgress = nil
+      interactiveSessionActive = false
+      lastInteractiveProgress = -1
       stopVisibilityAnimator()
       overlay.layer.mask = nil
-      overlay.isUserInteractionEnabled = true
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      tabs.tabBar.layer.setAffineTransform(.identity)
+      tabs.tabBar.layer.opacity = 1
+      CATransaction.commit()
+      tabs.tabBar.transform = .identity
+      tabs.tabBar.alpha = 1
+      overlay.isUserInteractionEnabled = requestedVisible
       if hadInteractive {
         applyVisibility(animated: false, usePushSlide: false, forceReport: false)
       }
       return
     }
     let p = max(0, min(1, rawProgress))
+    if interactiveSessionActive && p > 0.002 && p < 0.998 && abs(p - lastInteractiveProgress) < 0.004 {
+      return
+    }
     interactivePopProgress = p
-    visibilityAnimSeq &+= 1
-    stopVisibilityAnimator()
-    tabs.tabBar.layer.removeAllAnimations()
-    overlay.layer.mask = nil
-    overlay.clipsToBounds = false
-    overlay.isUserInteractionEnabled = false
+    lastInteractiveProgress = p
+    if !interactiveSessionActive {
+      interactiveSessionActive = true
+      visibilityAnimSeq &+= 1
+      stopVisibilityAnimator()
+      tabs.tabBar.layer.removeAllAnimations()
+      overlay.layer.mask = nil
+      overlay.clipsToBounds = false
+      overlay.isUserInteractionEnabled = false
+    }
     if p <= 0.002 && !requestedVisible {
-      overlay.isHidden = true
-      tabs.tabBar.alpha = 1
-      tabs.tabBar.transform = .identity
+      if !overlay.isHidden {
+        overlay.isHidden = true
+      }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      tabs.tabBar.layer.setAffineTransform(.identity)
+      tabs.tabBar.layer.opacity = 1
+      CATransaction.commit()
       return
     }
     if overlay.isHidden {
@@ -381,16 +408,18 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
       }
     }
     let width = max(1, overlay.bounds.width)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     if AppMotionSettings.isReduced {
-      tabs.tabBar.transform = .identity
-      tabs.tabBar.alpha = p
+      tabs.tabBar.layer.setAffineTransform(.identity)
+      tabs.tabBar.layer.opacity = Float(p)
     } else {
-      // Translate tabBar so its right edge stays flush with the swiped pushed page
-      // (x = width * p), avoiding CALayer.mask offscreen rendering over Liquid Glass.
+      // Pure CALayer affine transform + opacity update avoids UITabBar layoutSubviews churn.
       let dx = -width * (1 - p)
-      tabs.tabBar.transform = CGAffineTransform(translationX: dx, y: 0)
-      tabs.tabBar.alpha = max(0, min(1, 0.35 + 0.65 * p))
+      tabs.tabBar.layer.setAffineTransform(CGAffineTransform(translationX: dx, y: 0))
+      tabs.tabBar.layer.opacity = Float(max(0, min(1, 0.35 + 0.65 * p)))
     }
+    CATransaction.commit()
   }
 
   private func resolveAlertPresenter() -> UIViewController? {
@@ -542,8 +571,17 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     if tabs.overrideUserInterfaceStyle != style { tabs.overrideUserInterfaceStyle = style }
     let clampedIndex = max(0, min(selectedIndex, max(0, nextIds.count - 1)))
     if tabs.selectedIndex != clampedIndex { tabs.selectedIndex = clampedIndex }
-    let cameFromInteractive = interactivePopProgress != nil
+    let cameFromInteractive = interactivePopProgress != nil || interactiveSessionActive
     interactivePopProgress = nil
+    interactiveSessionActive = false
+    lastInteractiveProgress = -1
+    if cameFromInteractive {
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      tabs.tabBar.layer.setAffineTransform(.identity)
+      tabs.tabBar.layer.opacity = 1
+      CATransaction.commit()
+    }
     if wasInstalled && !cameFromInteractive && prevVisible == visible {
       reportLayout(force: state["needsAck"] as? Bool == true)
     } else {

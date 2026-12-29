@@ -159,7 +159,7 @@
 :root[data-platform=ios] .im-actions .ios-as-card:last-child {flex:none}
 /* The modal is fixed by the overlay stack. Size it to the visible viewport
    rather than relying on the shell becoming its containing block. */
-:root.ios-kb-open[data-platform=ios] .wx-mobile > #ios-batch-status-backdrop.im-move {
+:root.ios-kb-open[data-platform=ios] :is(.wx-mobile, #ios-overlay-root, #ios-sheets-slot) > #ios-batch-status-backdrop.im-move {
   top:var(--ios-vv-top,0px)!important;
   height:var(--ios-vv-height,100%)!important;
   bottom:auto!important;
@@ -339,7 +339,4 @@
 :root[data-platform=ios][data-reduce-transparency="true"] .im-tools,
 :root[data-platform=ios][data-reduce-transparency="true"] .im-room .im-room-title {background:var(--ios-bg-elevated);backdrop-filter:none;-webkit-backdrop-filter:none}
 :root[data-platform=ios][data-reduce-transparency="true"] .wx-mobile .im-thread .group-composer {background:var(--ios-bg-elevated)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:var(--im-soft)!important}
-/* Temporarily suspend heavy blur during active push/pop/swipe transitions; full glass restores on settle. */
-:root[data-platform=ios].ios-animating .im-room>button,
-:root[data-platform=ios].ios-animating .im-room .im-room-title {backdrop-filter:none;-webkit-backdrop-filter:none}
-:root[data-platform=ios].ios-animating .wx-mobile .im-thread .group-composer {backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+/* P1-1: r5 Liquid Glass capsules stay intact during transitions (no :root.ios-animating blur tear-down). */

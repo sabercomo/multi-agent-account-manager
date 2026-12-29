@@ -952,6 +952,100 @@ export type IosDirectChatSettingsMeta = {
   busy?: boolean;
 };
 
+export function renderIosChatSettingsConfirmSheet(opts: {
+  state: ManagerSnapshot;
+  mode: "group" | "direct";
+  key: string;
+  confirmAction?: "new-topic" | "clear" | "delete" | "logout" | null;
+  directMeta?: {
+    displayName?: string;
+    supportsLogout?: boolean;
+  };
+  english: boolean;
+}): string {
+  const { state, mode, key, confirmAction, directMeta, english } = opts;
+  if (!confirmAction) return "";
+  const tr = (zh: string, en: string) => (english ? en : zh);
+  const isGroup = mode === "group";
+  const grp: GroupChatRecord | undefined = isGroup
+    ? state.groupChats.find((g) => g.id === key)
+    : undefined;
+  const [pid, uuid] = isGroup ? ["", ""] : key.split(":");
+  const acc = !isGroup
+    ? state.accounts.find((a) => a.providerId === pid && a.uuid === uuid)
+    : undefined;
+  const dmDisplayName = directMeta?.displayName || acc?.alias || pid;
+  const dmSupportsLogout =
+    directMeta?.supportsLogout ?? (pid === "cue" || pid === "xiaodou" || pid === "dot" || pid === "gemini");
+
+  if (confirmAction === "new-topic" && isGroup) {
+    return `
+      <div class="ios-as-backdrop" data-ios-as-backdrop="1" data-ios-as-dismissable="1">
+        <div class="ios-as-card">
+          <div class="ios-as-head">
+            <div class="ios-as-title">${esc(tr("开启新话题", "Start New Topic"))}</div>
+            <div class="ios-as-msg">${esc(tr("选择新话题对共享上下文与历史消息的处理方式", "Choose how to handle shared context and messages"))}</div>
+          </div>
+          <button id="ios-cs-nt-keep-btn" class="ios-as-btn" type="button">${esc(tr("保留共享上下文", "Keep Shared Context"))}</button>
+          <button id="ios-cs-nt-clean-btn" class="ios-as-btn destructive" type="button">${esc(tr("全部清空并开新话题", "Clear All & Start Fresh"))}</button>
+        </div>
+        <div class="ios-as-card">
+          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
+        </div>
+      </div>
+    `;
+  }
+  if (confirmAction === "clear") {
+    return `
+      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+        <div class="ios-as-card">
+          <div class="ios-as-head">
+            <div class="ios-as-title">${esc(isGroup ? tr("清空群聊记录", "Clear Group Messages") : tr("清空聊天记录", "Clear Messages"))}</div>
+            <div class="ios-as-msg">${esc(tr("清空后本地对话记录将无法恢复，群成员与知识库不受影响。", "Local messages will be permanently removed. Members and knowledge base remain intact."))}</div>
+          </div>
+          <button id="ios-cs-clear-confirm-btn" class="ios-as-btn destructive" type="button">${esc(tr("确认清空", "Clear Messages"))}</button>
+        </div>
+        <div class="ios-as-card">
+          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
+        </div>
+      </div>
+    `;
+  }
+  if (confirmAction === "delete" && isGroup && grp) {
+    return `
+      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+        <div class="ios-as-card">
+          <div class="ios-as-head">
+            <div class="ios-as-title">${esc(tr("删除群聊", "Delete Group"))}</div>
+            <div class="ios-as-msg">${esc(tr(`确认删除「${grp.name}」？删除后将移除该群聊及其本地记录，账号本身不受影响。`, `Delete "${grp.name}"? Local messages will be removed; accounts are unaffected.`))}</div>
+          </div>
+          <button id="ios-cs-delete-confirm-btn" class="ios-as-btn destructive" type="button">${esc(tr("删除群聊", "Delete Group"))}</button>
+        </div>
+        <div class="ios-as-card">
+          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
+        </div>
+      </div>
+    `;
+  }
+  if (confirmAction === "logout" && !isGroup && dmSupportsLogout) {
+    return `
+      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+        <div class="ios-as-card">
+          <div class="ios-as-head">
+            <div class="ios-as-title">${esc(tr("退出当前账号", "Sign Out of Account"))}</div>
+            <div class="ios-as-msg">${esc(tr(`确认退出「${dmDisplayName}」？本地授权凭证将被清除，需重新登录后才能继续对话。`, `Sign out of "${dmDisplayName}"? Local credentials will be cleared until you sign in again.`))}</div>
+          </div>
+          <button id="ios-cs-logout-confirm-btn" class="ios-as-btn destructive" type="button">${esc(tr("确认退出", "Sign Out"))}</button>
+        </div>
+        <div class="ios-as-card">
+          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
+        </div>
+      </div>
+    `;
+  }
+  return "";
+}
+
 export function renderIosChatSettingsPage(opts: {
   state: ManagerSnapshot;
   mode: "direct" | "group";
@@ -964,6 +1058,7 @@ export function renderIosChatSettingsPage(opts: {
   memberAvatarGridHtml?: string;
   directMeta?: IosDirectChatSettingsMeta;
   confirmAction?: "new-topic" | "clear" | "delete" | "logout" | null;
+  omitConfirmOverlay?: boolean;
 }): string {
   const {
     state,
@@ -1025,67 +1120,15 @@ export function renderIosChatSettingsPage(opts: {
     directMeta?.supportsLogout ?? (pid === "cue" || pid === "xiaodou" || pid === "dot" || pid === "gemini");
 
   let confirmOverlayHtml = "";
-  if (confirmAction === "new-topic" && isGroup) {
-    confirmOverlayHtml = `
-      <div class="ios-as-backdrop" data-ios-as-backdrop="1" data-ios-as-dismissable="1">
-        <div class="ios-as-card">
-          <div class="ios-as-head">
-            <div class="ios-as-title">${esc(tr("开启新话题", "Start New Topic"))}</div>
-            <div class="ios-as-msg">${esc(tr("选择新话题对共享上下文与历史消息的处理方式", "Choose how to handle shared context and messages"))}</div>
-          </div>
-          <button id="ios-cs-nt-keep-btn" class="ios-as-btn" type="button">${esc(tr("保留共享上下文", "Keep Shared Context"))}</button>
-          <button id="ios-cs-nt-clean-btn" class="ios-as-btn destructive" type="button">${esc(tr("全部清空并开新话题", "Clear All & Start Fresh"))}</button>
-        </div>
-        <div class="ios-as-card">
-          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
-        </div>
-      </div>
-    `;
-  } else if (confirmAction === "clear") {
-    confirmOverlayHtml = `
-      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
-        <div class="ios-as-card">
-          <div class="ios-as-head">
-            <div class="ios-as-title">${esc(isGroup ? tr("清空群聊记录", "Clear Group Messages") : tr("清空聊天记录", "Clear Messages"))}</div>
-            <div class="ios-as-msg">${esc(tr("清空后本地对话记录将无法恢复，群成员与知识库不受影响。", "Local messages will be permanently removed. Members and knowledge base remain intact."))}</div>
-          </div>
-          <button id="ios-cs-clear-confirm-btn" class="ios-as-btn destructive" type="button">${esc(tr("确认清空", "Clear Messages"))}</button>
-        </div>
-        <div class="ios-as-card">
-          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
-        </div>
-      </div>
-    `;
-  } else if (confirmAction === "delete" && isGroup && grp) {
-    confirmOverlayHtml = `
-      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
-        <div class="ios-as-card">
-          <div class="ios-as-head">
-            <div class="ios-as-title">${esc(tr("删除群聊", "Delete Group"))}</div>
-            <div class="ios-as-msg">${esc(tr(`确认删除「${grp.name}」？删除后将移除该群聊及其本地记录，账号本身不受影响。`, `Delete "${grp.name}"? Local messages will be removed; accounts are unaffected.`))}</div>
-          </div>
-          <button id="ios-cs-delete-confirm-btn" class="ios-as-btn destructive" type="button">${esc(tr("删除群聊", "Delete Group"))}</button>
-        </div>
-        <div class="ios-as-card">
-          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
-        </div>
-      </div>
-    `;
-  } else if (confirmAction === "logout" && !isGroup && dmSupportsLogout) {
-    confirmOverlayHtml = `
-      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
-        <div class="ios-as-card">
-          <div class="ios-as-head">
-            <div class="ios-as-title">${esc(tr("退出当前账号", "Sign Out of Account"))}</div>
-            <div class="ios-as-msg">${esc(tr(`确认退出「${dmDisplayName}」？本地授权凭证将被清除，需重新登录后才能继续对话。`, `Sign out of "${dmDisplayName}"? Local credentials will be cleared until you sign in again.`))}</div>
-          </div>
-          <button id="ios-cs-logout-confirm-btn" class="ios-as-btn destructive" type="button">${esc(tr("确认退出", "Sign Out"))}</button>
-        </div>
-        <div class="ios-as-card">
-          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
-        </div>
-      </div>
-    `;
+  if (confirmAction && !opts.omitConfirmOverlay) {
+    confirmOverlayHtml = renderIosChatSettingsConfirmSheet({
+      state,
+      mode,
+      key,
+      confirmAction,
+      directMeta,
+      english,
+    });
   }
 
   if (grp) {

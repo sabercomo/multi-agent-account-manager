@@ -962,10 +962,6 @@ export interface IosRoomNavbarOptions {
 
 // ----- Physics & Interactive Gesture Controllers (ported from Gemini final) -----
 
-function projectMomentum(velocityPxPerSec: number, decelerationRate = 0.991): number {
-  return (velocityPxPerSec / 1000) * decelerationRate / (1 - decelerationRate);
-}
-
 function rubberBand(offset: number, dim: number, coeff = 0.55): number {
   const abs = Math.abs(offset);
   const clamped = (abs * coeff * dim) / (dim + coeff * abs);
@@ -1073,14 +1069,21 @@ type NativeTabMessageWindow = Window & {
 };
 
 let lastSentNativePopProgress: number | null = null;
+let pendingNativePopProgress: number | null | undefined = undefined;
+let nativePopProgressRaf = 0;
 
-export function sendIosNativeTabPopProgress(progress: number | null): void {
+function flushNativePopProgress(progress: number | null): void {
   if (progress === null) {
     if (lastSentNativePopProgress === null) return;
     lastSentNativePopProgress = null;
   } else {
-    const quantized = Math.round(Math.max(0, Math.min(1, progress)) * 1000) / 1000;
-    if (lastSentNativePopProgress !== null && Math.abs(quantized - lastSentNativePopProgress) < 0.002) {
+    const quantized = Math.round(Math.max(0, Math.min(1, progress)) * 200) / 200;
+    if (
+      lastSentNativePopProgress !== null &&
+      quantized > 0 &&
+      quantized < 1 &&
+      Math.abs(quantized - lastSentNativePopProgress) < 0.005
+    ) {
       return;
     }
     lastSentNativePopProgress = quantized;
@@ -1093,6 +1096,29 @@ export function sendIosNativeTabPopProgress(progress: number | null): void {
     });
   } catch {
     // ignore outside native WKWebView host
+  }
+}
+
+export function sendIosNativeTabPopProgress(progress: number | null): void {
+  if (progress === null || progress <= 0.002 || progress >= 0.998) {
+    if (nativePopProgressRaf) {
+      cancelAnimationFrame(nativePopProgressRaf);
+      nativePopProgressRaf = 0;
+    }
+    pendingNativePopProgress = undefined;
+    flushNativePopProgress(progress === null ? null : progress <= 0.002 ? 0 : 1);
+    return;
+  }
+  pendingNativePopProgress = progress;
+  if (!nativePopProgressRaf) {
+    nativePopProgressRaf = requestAnimationFrame(() => {
+      nativePopProgressRaf = 0;
+      const next = pendingNativePopProgress;
+      pendingNativePopProgress = undefined;
+      if (next !== undefined) {
+        flushNativePopProgress(next);
+      }
+    });
   }
 }
 
@@ -1152,13 +1178,24 @@ let popAnimationRunning = false;
 const iosAnimReasons = new Set<string>();
 function acquireIosAnimReason(reason: string): void {
   iosAnimReasons.add(reason);
-  document.documentElement.classList.add("ios-animating");
 }
 function releaseIosAnimReason(reason: string): void {
   iosAnimReasons.delete(reason);
-  if (iosAnimReasons.size === 0) {
-    document.documentElement.classList.remove("ios-animating");
-  }
+}
+
+// Per-page single active spring handle so any new gesture interrupts in-flight springs cleanly (P1-3).
+type PageSpringEntry = {
+  mode: "pop" | "push";
+  cancel: () => { value: number; velocity: number };
+};
+const activePageSpringMap = new WeakMap<HTMLElement, PageSpringEntry>();
+
+function cancelPageActiveSpring(pageEl: HTMLElement): { value: number; velocity: number; mode: "pop" | "push" } | null {
+  const entry = activePageSpringMap.get(pageEl);
+  if (!entry) return null;
+  activePageSpringMap.delete(pageEl);
+  const res = entry.cancel();
+  return { ...res, mode: entry.mode };
 }
 
 function ensureIosBackdropScrim(backdropEl: HTMLElement | null): HTMLElement | null {
@@ -1277,12 +1314,9 @@ function hasHorizontalScrollConflict(
         return true;
       }
     }
-    if (cur instanceof HTMLElement && cur.scrollWidth > cur.clientWidth + 4) {
-      const ox = window.getComputedStyle(cur).overflowX;
-      if (ox === "auto" || ox === "scroll") {
-        if (cur.scrollLeft > 1 || localX > 24) {
-          return true;
-        }
+    if (cur.matches('[data-ios-hscroll="1"], pre, code, table, .md-table-wrap, .md-code-block, .code-block-wrap')) {
+      if (localX > 24) {
+        return true;
       }
     }
     cur = cur.parentElement;
@@ -1421,9 +1455,13 @@ export function syncIosPushTransitions(root: HTMLElement): void {
 
   let finished = false;
   acquireIosAnimReason("push-transition");
+  topPage.classList.add("ios-anim-active");
+  underEl?.classList.add("ios-anim-active");
   const finishCleanup = () => {
     if (finished) return;
     finished = true;
+    topPage.classList.remove("ios-anim-active");
+    underEl?.classList.remove("ios-anim-active");
     releaseIosAnimReason("push-transition");
     if (activePageTransition?.pageEl === topPage) {
       activePageTransition = null;
@@ -1439,6 +1477,8 @@ export function syncIosPushTransitions(root: HTMLElement): void {
     cancel: () => {
       const liveX = readLiveTranslateX(topPage);
       finished = true;
+      topPage.classList.remove("ios-anim-active");
+      underEl?.classList.remove("ios-anim-active");
       releaseIosAnimReason("push-transition");
       for (const a of anims) {
         try {
@@ -1741,14 +1781,40 @@ export function animateIosPopoverDismiss(
 
 let deferredRenderCallback: (() => void) | null = null;
 let deferredRenderSafetyTimer = 0;
+let iosScrollActiveUntil = 0;
+let iosScrollIdleTimer = 0;
 
-function hasActiveIosInteraction(): boolean {
+export function markIosScrollActive(windowMs = 140): void {
+  iosScrollActiveUntil = Math.max(iosScrollActiveUntil, performance.now() + windowMs);
+  if (iosScrollIdleTimer) {
+    window.clearTimeout(iosScrollIdleTimer);
+  }
+  iosScrollIdleTimer = window.setTimeout(() => {
+    iosScrollIdleTimer = 0;
+    iosScrollActiveUntil = 0;
+    flushDeferredIosRender();
+  }, windowMs + 10);
+}
+
+export function clearIosScrollDefer(): void {
+  iosScrollActiveUntil = 0;
+  if (iosScrollIdleTimer) {
+    window.clearTimeout(iosScrollIdleTimer);
+    iosScrollIdleTimer = 0;
+  }
+}
+
+export function isIosGestureOrAnimActive(): boolean {
   return (
     popAnimationRunning ||
     activePageTransition !== null ||
     iosAnimReasons.size > 0 ||
     Boolean(document.querySelector(".is-swiping, .ios-sheet-dragging, .ios-drag-floating, [data-ios-closing]"))
   );
+}
+
+function hasActiveIosInteraction(): boolean {
+  return isIosGestureOrAnimActive() || performance.now() < iosScrollActiveUntil;
 }
 
 export function flushDeferredIosRender(): void {
@@ -1995,21 +2061,16 @@ function blurIosEditor(): void {
 }
 
 function hasSwipeLeftPushConflict(target: EventTarget | null, boundary: HTMLElement): boolean {
+  if (window.getSelection()?.toString()) return true;
   let cur: Element | null =
     target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
   while (cur && cur !== boundary) {
     if (
       cur.matches(
-        'button, a, input, textarea, select, [contenteditable="true"], .im-room, .group-composer, .chat-composer-shell, .ios-composer, .chat-tray-panel, [data-no-edge-swipe], [data-no-swipe-details], .orca-drag-handle, .mob-drag-handle'
+        'button, a, input, textarea, select, [contenteditable="true"], .im-room, .group-composer, .chat-composer-shell, .ios-composer, .chat-tray-panel, [data-no-edge-swipe], [data-no-swipe-details], [data-ios-hscroll="1"], pre, code, table, .md-table-wrap, .md-code-block, .code-block-wrap, .orca-drag-handle, .mob-drag-handle'
       )
     ) {
       return true;
-    }
-    if (cur instanceof HTMLElement && cur.scrollWidth > cur.clientWidth + 4) {
-      const ox = window.getComputedStyle(cur).overflowX;
-      if (ox === "auto" || ox === "scroll") {
-        return true;
-      }
     }
     cur = cur.parentElement;
   }
@@ -2101,14 +2162,70 @@ export function attachIosEdgeSwipeBack(opts: {
       const rect = pageEl.getBoundingClientRect();
       const local = x - rect.left;
       const edgeWidth = Math.min(44, Math.max(32, rect.width * 0.11));
+      const rightEdgeWidth = Math.min(112, Math.max(84, rect.width * 0.28));
+      const inFlightSpring = activePageSpringMap.get(pageEl);
+      if (inFlightSpring?.mode === "push" && pushPreview && swipeLeftPush) {
+        // Mid-rebound re-grab: seamlessly interrupt the running push spring from its live position.
+        const prev = cancelPageActiveSpring(pageEl);
+        spring = null;
+        gestureMode = "push";
+        width = Math.max(1, rect.width);
+        reduced = isIosReduceMotion();
+        base = prev ? Math.max(0, Math.min(width, prev.value)) : current;
+        current = base;
+        peak = base;
+        tracking = true;
+        crossed = base >= width * 0.36;
+        lockOffsetX = 0;
+        acquireIosAnimReason("edge-swipe-push");
+        pushPreview.pageEl.classList.add("is-swiping");
+        pageEl.classList.add("is-swiping-under");
+        return true;
+      }
       if (local <= edgeWidth) {
         if (!canSwipe() || hasHorizontalScrollConflict(target, pageEl, local)) return false;
+        // Cancel any conflicting spring (e.g., push rebound) before starting pop.
+        const prev = cancelPageActiveSpring(pageEl);
+        spring = null;
+        if (prev?.mode === "push" && pushPreview) {
+          const pv = pushPreview;
+          pushPreview = null;
+          pv.pageEl.classList.remove("is-swiping");
+          pv.cleanup();
+          pageEl.classList.remove("is-swiping-under");
+          pageEl.style.transform = "";
+        }
         gestureMode = "pop";
+        width = Math.max(1, rect.width);
+        reduced = isIosReduceMotion();
+        if (prev?.mode === "pop" && prev.value > 0.5) {
+          base = Math.max(0, Math.min(width, prev.value));
+          current = base;
+          peak = base;
+          tracking = true;
+          crossed = base >= width * 0.38;
+          lockOffsetX = 0;
+          acquireIosAnimReason("edge-swipe");
+          pageEl.classList.add("is-swiping");
+          underPageEl?.classList.add("is-swiping-under");
+          return true;
+        }
       } else if (
         swipeLeftPush &&
+        local >= rect.width - rightEdgeWidth &&
         (swipeLeftPush.canPush?.() ?? true) &&
         !hasSwipeLeftPushConflict(target, pageEl)
       ) {
+        const prev = cancelPageActiveSpring(pageEl);
+        spring = null;
+        if (prev?.mode === "pop") {
+          pageEl.classList.remove("is-swiping");
+          underPageEl?.classList.remove("is-swiping-under");
+          if (underPageEl) underPageEl.style.transform = "";
+          if (backdropEl) backdropEl.style.opacity = "";
+          if (popsToRoot) sendIosNativeTabPopProgress(null);
+          pageEl.style.transform = "";
+        }
         gestureMode = "push";
       } else {
         return false;
@@ -2124,10 +2241,11 @@ export function attachIosEdgeSwipeBack(opts: {
     move(dx, dy) {
       if (gestureMode === "push") {
         if (!tracking) {
-          if (dx > 5 || (Math.abs(dy) >= 10 && -dx < Math.abs(dy) * 1.6)) return "reject";
-          if (dx > -14 || -dx < Math.abs(dy) * 1.6) return "wait";
+          if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) >= 8) return "reject";
+          if (dx > 5 || (Math.abs(dy) >= 10 && -dx < Math.abs(dy) * 1.5)) return "reject";
+          if (dx > -12 || -dx < Math.abs(dy) * 1.5) return "wait";
           if (!(swipeLeftPush?.canPush?.() ?? true)) return "reject";
-          const created = swipeLeftPush?.createPreview() ?? null;
+          const created = pushPreview ?? (swipeLeftPush?.createPreview() ?? null);
           if (!created) return "reject";
           pushPreview = created;
           tracking = true;
@@ -2147,11 +2265,12 @@ export function attachIosEdgeSwipeBack(opts: {
         return "drag";
       }
       if (!tracking) {
-        if (dx < -5 || (Math.abs(dy) >= 10 && dx < Math.abs(dy) * 1.6)) return "reject";
-        if (dx < 14 || dx < Math.abs(dy) * 1.6) return "wait";
+        if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) >= 8) return "reject";
+        if (dx < -5 || (Math.abs(dy) >= 10 && dx < Math.abs(dy) * 1.5)) return "reject";
+        if (dx < 12 || dx < Math.abs(dy) * 1.5) return "wait";
         tracking = true;
         lockOffsetX = dx;
-        base = spring?.cancel().value ?? 0;
+        base = cancelPageActiveSpring(pageEl)?.value ?? (spring?.cancel().value ?? 0);
         spring = null;
         if (activePageTransition?.pageEl === pageEl) base = activePageTransition.cancel();
         peak = base;
@@ -2170,16 +2289,20 @@ export function attachIosEdgeSwipeBack(opts: {
     end(cancelled, vx) {
       tracking = false;
       if (gestureMode === "push") {
-        const flick = current >= 48 && vx < -380 && current + projectMomentum(-vx) > width * 0.44;
+        // P1-3: Physical velocity projection (140ms lookahead) replaces brittle peak-current < 12.
+        const forwardV = -vx;
+        const projected = current + forwardV * 0.14;
+        const fastForward = current >= 24 && forwardV > 550;
+        const fastReverse = forwardV < -320;
         committed =
           !cancelled &&
-          vx <= 120 &&
-          peak - current < 12 &&
-          (current >= width * 0.36 || flick) &&
+          !fastReverse &&
+          (projected > width * 0.42 || fastForward) &&
           (swipeLeftPush?.canPush?.() ?? true);
         if (committed) blurIosEditor();
         const complete = () => {
           spring = null;
+          activePageSpringMap.delete(pageEl);
           if (committed) {
             suppressNextPushAnim = true;
             // Remove preview after synchronous commit render so there is no 1-frame flash.
@@ -2217,7 +2340,7 @@ export function attachIosEdgeSwipeBack(opts: {
           complete();
           return;
         }
-        spring = animateSpring({
+        const handle = animateSpring({
           from: current,
           to,
           velocity: committed ? -vx : Math.max(0, -vx),
@@ -2226,15 +2349,25 @@ export function attachIosEdgeSwipeBack(opts: {
           onUpdate: applyPush,
           onComplete: complete,
         });
+        spring = handle;
+        activePageSpringMap.set(pageEl, { mode: "push", cancel: () => handle.cancel() });
         return;
       }
-      const flick = current >= 48 && vx > 380 && current + projectMomentum(vx) > width * 0.44;
-      committed = !cancelled && vx >= -120 && peak - current < 12 &&
-        (current >= width * 0.38 || flick) && canSwipe() && onBeforePop();
+      // P1-3: Physical velocity projection (140ms lookahead) for edge swipe-back.
+      const projected = current + vx * 0.14;
+      const fastForward = current >= 24 && vx > 550;
+      const fastReverse = vx < -320;
+      committed =
+        !cancelled &&
+        !fastReverse &&
+        (projected > width * 0.42 || fastForward) &&
+        canSwipe() &&
+        onBeforePop();
       // Blurring mid-drag can steal the touch stream as WebKit resizes.
       if (committed) blurIosEditor();
       const complete = () => {
         spring = null;
+        activePageSpringMap.delete(pageEl);
         reset();
         if (committed) {
           suppressNextPushAnim = true;
@@ -2275,14 +2408,17 @@ export function attachIosEdgeSwipeBack(opts: {
         complete();
         return;
       }
-      spring = animateSpring({
+      const handle = animateSpring({
         from: current, to, velocity: committed ? vx : Math.min(0, vx),
         dampingRatio: committed ? 1 : 0.92, response: 0.19, onUpdate: apply, onComplete: complete,
       });
+      spring = handle;
+      activePageSpringMap.set(pageEl, { mode: "pop", cancel: () => handle.cancel() });
     },
   });
   activeEdgeSwipeCleanup = () => {
     unbind();
+    cancelPageActiveSpring(pageEl);
     spring?.cancel();
     reset();
   };
@@ -2377,9 +2513,15 @@ export function attachIosSheetDragDismiss(opts: {
     },
     end(cancelled, _vx, vy) {
       tracking = false;
-      const flick = vy > 560 && current + projectMomentum(vy, 0.992) > height * 0.22;
-      committed = !cancelled && current >= 44 && peak - current < 12 && vy >= -120 &&
-        (current >= height * 0.28 || flick) && onBeforeDismiss();
+      const projected = current + vy * 0.14;
+      const fastDown = current >= 28 && vy > 520;
+      const fastUp = vy < -320;
+      committed =
+        !cancelled &&
+        !fastUp &&
+        current >= 32 &&
+        (projected > height * 0.36 || fastDown) &&
+        onBeforeDismiss();
       if (committed) blurIosEditor();
       const complete = () => {
         spring = null;
@@ -3221,15 +3363,27 @@ export function attachIosChatDragReorder(opts: {
 }
 
 export function bindIosScrollBehaviors(root: HTMLElement): void {
-  root.querySelectorAll<HTMLElement>(".mobile-im-scroll, .ios-scroll").forEach((sc) => {
+  root.querySelectorAll<HTMLElement>(".mobile-im-scroll, .ios-scroll, .group-messages").forEach((sc) => {
+    if (sc.dataset.iosScrollBound === "1") return;
+    sc.dataset.iosScrollBound = "1";
     const nav = sc.parentElement?.querySelector<HTMLElement>("[data-ios-scroll-nav]");
-    if (nav && !nav.classList.contains("inline-fixed")) {
-      const update = () => nav.classList.toggle("scrolled", sc.scrollTop > 22);
-      update();
-      sc.addEventListener("scroll", update, { passive: true });
-    }
+    const updateNav =
+      nav && !nav.classList.contains("inline-fixed")
+        ? () => nav.classList.toggle("scrolled", sc.scrollTop > 22)
+        : null;
+    updateNav?.();
+    sc.addEventListener(
+      "scroll",
+      () => {
+        markIosScrollActive(140);
+        updateNav?.();
+      },
+      { passive: true }
+    );
   });
   root.querySelectorAll<HTMLElement>("[data-ios-dismiss-kb]").forEach((sc) => {
+    if (sc.dataset.iosDismissKbBound === "1") return;
+    sc.dataset.iosDismissKbBound = "1";
     let lastTop = sc.scrollTop;
     sc.addEventListener(
       "scroll",
