@@ -18,6 +18,9 @@
   --im-indigo:#5c53bb;
   --im-soft:0 2px 10px rgba(25,47,79,.07),0 0 0 .5px rgba(25,47,79,.07);
   --im-float:0 5px 22px rgba(20,46,70,.11),0 1px 4px rgba(25,47,79,.07),inset 0 0 0 1px rgba(255,255,255,.9);
+  --im-top-fade-solid:rgba(242,242,247,.97);
+  --im-top-fade-mid:rgba(242,242,247,.82);
+  --im-top-fade-zero:rgba(242,242,247,0);
   --im-scale:min(var(--ios-font-scale),1.2);
 }
 :root[data-platform="ios"][data-theme="dark"] {
@@ -39,6 +42,9 @@
   --im-indigo:#b1aaff;
   --im-soft:0 2px 8px #0003,0 0 0 .5px #ffffff18;
   --im-float:0 6px 25px #0003,inset 0 0 0 .7px #ffffff26;
+  --im-top-fade-solid:rgba(0,0,0,.97);
+  --im-top-fade-mid:rgba(0,0,0,.82);
+  --im-top-fade-zero:rgba(0,0,0,0);
 }
 .im-nav,.im-scroll,.im-room,.im-tools,.im-history,.im-info,.im-thread {
   color:var(--ios-label-primary);font-family:var(--ios-font-sans);
@@ -205,18 +211,25 @@
 .im-room-title[aria-expanded=true] svg {transform:rotate(180deg)}
 .im-room.im-room-pushed {display:grid;grid-template-columns:minmax(44px,1fr) auto minmax(44px,1fr);align-items:center;justify-content:normal;gap:6px;padding:6px 13px 8px}
 .im-room.im-room-pushed>button:first-child {justify-self:start}
+.im-room.im-room-pushed>.im-room-cancel {justify-self:start;width:auto;height:44px;padding:0 16px;color:var(--ios-label-primary);font:500 calc(16px * var(--im-scale))/1 var(--ios-font-sans)}
 .im-room.im-room-pushed>.im-room-title {justify-self:center}
 .im-room.im-room-pushed>.im-room-action {justify-self:end;width:auto;height:44px;padding:0 16px;color:var(--im-accent);font:500 calc(16px * var(--im-scale))/1 var(--ios-font-sans)}
 .im-room.im-room-pushed>.im-room-spacer {width:44px;height:44px;justify-self:end}
+:root[data-platform=ios] .im-room-top-fade {position:absolute;top:0;left:0;right:0;height:calc(env(safe-area-inset-top,0px) + 64px);z-index:6;pointer-events:none;background:linear-gradient(to bottom,var(--im-top-fade-solid) 0%,var(--im-top-fade-solid) 52%,var(--im-top-fade-mid) 78%,var(--im-top-fade-zero) 100%)}
+:root[data-platform=ios] .im-history {--im-top-fade-solid:rgba(255,255,255,.97);--im-top-fade-mid:rgba(255,255,255,.82);--im-top-fade-zero:rgba(255,255,255,0)}
+:root[data-platform=ios][data-theme="dark"] .im-history {--im-top-fade-solid:rgba(0,0,0,.97);--im-top-fade-mid:rgba(0,0,0,.82);--im-top-fade-zero:rgba(0,0,0,0)}
 :root[data-platform=ios] .wx-mobile .im-thread > .im-room {position:absolute;top:0;left:0;right:0;z-index:7;pointer-events:none}
 :root[data-platform=ios] .wx-mobile .im-thread > .im-room > * {pointer-events:auto}
 :root[data-platform=ios] .wx-mobile .im-thread > .im-thread-top {position:relative;z-index:6;flex:none;margin-top:59px}
 :root[data-platform=ios] .wx-mobile .im-thread > .group-messages {padding-top:75px}
 :root[data-platform=ios] .wx-mobile .im-thread > .im-thread-top + .group-messages {padding-top:16px}
+:root[data-platform=ios] .ios-pushed-page:has(> .im-room-top-fade) {padding-top:0}
 :root[data-platform=ios] .ios-pushed-page > .im-room.im-room-pushed {position:absolute;top:env(safe-area-inset-top,0px);left:0;right:0;z-index:7;pointer-events:none}
 :root[data-platform=ios] .ios-pushed-page > .im-room.im-room-pushed > * {pointer-events:auto}
 :root[data-platform=ios] .ios-pushed-page > .im-room.im-room-pushed + .ios-scroll {padding-top:68px}
+:root[data-platform=ios] .ios-pushed-page:has(> .im-room-top-fade) > .im-room.im-room-pushed + .ios-scroll {padding-top:calc(env(safe-area-inset-top,0px) + 64px)}
 :root[data-platform=ios] .ios-pushed-page > .im-room.im-room-pushed + .im-search {margin-top:63px}
+:root[data-platform=ios] .ios-pushed-page:has(> .im-room-top-fade) > .im-room.im-room-pushed + .im-search {margin-top:calc(env(safe-area-inset-top,0px) + 63px)}
 .im-round {position:absolute;left:12px;right:12px;top:100%;max-height:42vh;overflow:auto;padding:7px 14px 8px;background:var(--ios-bg-elevated);border-radius:20px;box-shadow:var(--im-float);color:var(--im-muted);font-size:14px;transform-origin:top center;animation:iosPopIn 180ms var(--ios-ease-out,cubic-bezier(0.23,1,0.32,1))}
 .im-round .group-round-chip {width:100%;display:flex;gap:9px;justify-content:space-between;align-items:center;min-height:36px;background:none;border:none;padding:0;font-size:14px}
 .im-round .group-round-name {max-width:none;color:var(--ios-label-primary)}

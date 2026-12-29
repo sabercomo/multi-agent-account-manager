@@ -937,10 +937,13 @@ export function renderIosRoomNavbar(opts: IosRoomNavbarOptions): string {
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
-  const back = `<button ${opts.backId ? `id="${esc(opts.backId)}"` : ""} ${opts.backAttr ?? ""} type="button" aria-label="${esc(opts.backLabel)}" ${opts.disabled ? "disabled" : ""}>${IOS_ICONS.back}</button>`;
+  const left =
+    opts.leftHtml ??
+    `<button ${opts.backId ? `id="${esc(opts.backId)}"` : ""} ${opts.backAttr ?? ""} type="button" aria-label="${esc(opts.backLabel)}" ${opts.disabled ? "disabled" : ""}>${IOS_ICONS.back}</button>`;
   return `
+    <div class="im-room-top-fade" aria-hidden="true"></div>
     <div class="im-room im-room-pushed">
-      ${back}
+      ${left}
       <div class="im-room-title is-single"><strong>${esc(opts.title)}</strong></div>
       ${opts.rightHtml ?? `<span class="im-room-spacer" aria-hidden="true"></span>`}
     </div>
@@ -952,6 +955,7 @@ export interface IosRoomNavbarOptions {
   backLabel: string;
   backId?: string;
   backAttr?: string;
+  leftHtml?: string;
   rightHtml?: string;
   disabled?: boolean;
 }
@@ -2403,10 +2407,28 @@ export function attachIosSheetDragDismiss(opts: {
 export function attachIosActionSheetDrag(backdrop: HTMLElement): void {
   const cancel = backdrop.querySelector<HTMLButtonElement>(".ios-as-btn.cancel");
   if (!cancel) return;
-  const stack = document.createElement("div");
-  stack.className = "ios-action-stack";
-  stack.append(...backdrop.children);
-  backdrop.append(stack);
+  let stack = backdrop.querySelector<HTMLElement>(":scope > .ios-action-stack");
+  if (!stack) {
+    stack = document.createElement("div");
+    stack.className = "ios-action-stack";
+    stack.append(...backdrop.children);
+    backdrop.append(stack);
+  }
+  const onBackdropClick = (ev: MouseEvent) => {
+    if (ev.target !== backdrop) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (backdrop.dataset.iosAsDismissable === "1") {
+      if (cancel.disabled || backdrop.dataset.iosDismissing === "1") return;
+      backdrop.dataset.iosDismissing = "1";
+      cancel.click();
+    } else {
+      backdrop.classList.remove("ios-as-shake");
+      void backdrop.offsetWidth;
+      backdrop.classList.add("ios-as-shake");
+    }
+  };
+  backdrop.addEventListener("click", onBackdropClick);
   attachIosSheetDragDismiss({
     sheetEl: stack, backdropEl: backdrop, onBeforeDismiss: () => !cancel.disabled,
     onDismissed: () => {
@@ -2414,6 +2436,11 @@ export function attachIosActionSheetDrag(backdrop: HTMLElement): void {
       cancel.click();
     },
   });
+  const prevCleanup = activeSheetDragCleanup;
+  activeSheetDragCleanup = () => {
+    backdrop.removeEventListener("click", onBackdropClick);
+    prevCleanup?.();
+  };
 }
 
 
@@ -3228,6 +3255,7 @@ export function renderIosActionSheet(opts: {
   cancelLabel: string;
   cancelId: string;
   destructive?: boolean;
+  dismissOnBackdrop?: boolean;
 }): string {
   const esc = (s: string) =>
     s
@@ -3235,8 +3263,9 @@ export function renderIosActionSheet(opts: {
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  const dismissAttr = opts.dismissOnBackdrop === true ? ` data-ios-as-dismissable="1"` : "";
   return `
-    <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+    <div class="ios-as-backdrop" data-ios-as-backdrop="1"${dismissAttr}>
       <div class="ios-as-card">
         <div class="ios-as-head">
           <div class="ios-as-title">${esc(opts.title)}</div>

@@ -3571,6 +3571,13 @@ let iosAccountRevokeConfirmDevice: { deviceId: string; deviceName: string } | nu
 let iosGroupEditProviderFilter = "all";
 let iosGroupEditDirtyGuardOpen = false;
 let iosGroupEditInitialSig = "";
+let iosKnowledgeDirtyGuardOpen = false;
+let iosKnowledgeInitialSig = "";
+let iosKnowledgeAdaptersInitialJson = "";
+let iosNoteEditorDirtyGuardOpen = false;
+let iosNoteEditorInitialSig = "";
+let iosMoveGroupDirtyGuardOpen = false;
+let iosCueAuthDirtyGuardOpen = false;
 
 function computeGroupEditSig(nameDraft: string, selectedMembers: AccountKey[]): string {
   const membersKey = selectedMembers
@@ -3578,6 +3585,77 @@ function computeGroupEditSig(nameDraft: string, selectedMembers: AccountKey[]): 
     .sort()
     .join(",");
   return `${nameDraft.trim()}|${membersKey}`;
+}
+
+function computeKnowledgeSig(m: Extract<ModalMode, { kind: "group-knowledge" }>): string {
+  return JSON.stringify({
+    ctx: m.contextDraft,
+    skills: m.skillsDraft.map((s) => [s.id, s.name, s.description, s.content, s.enabled]),
+    roles: m.rolesDraft.map((r) => [
+      r.member.providerId,
+      r.member.uuid,
+      r.role,
+      r.workNote ?? "",
+      r.cueAgentUid ?? "",
+      r.museSessionMode ?? "",
+    ]),
+    museMode: m.museSessionModeDraft,
+    sn: m.skillNameDraft,
+    sd: m.skillDescDraft,
+    sc: m.skillContentDraft,
+  });
+}
+
+function isIosKnowledgeDirty(m: Extract<ModalMode, { kind: "group-knowledge" }>): boolean {
+  if (iosKnowledgeInitialSig && computeKnowledgeSig(m) !== iosKnowledgeInitialSig) return true;
+  if (m.adaptersLoaded && m.adaptersJsonDraft !== iosKnowledgeAdaptersInitialJson) return true;
+  return false;
+}
+
+function computeNoteEditorSig(m: Extract<ModalMode, { kind: "note-editor" }>): string {
+  return JSON.stringify({
+    t: m.titleDraft,
+    tags: m.tagsDraft,
+    c: m.contentDraft,
+    p: m.pinnedDraft,
+  });
+}
+
+function isIosNoteEditorDirty(m: Extract<ModalMode, { kind: "note-editor" }>): boolean {
+  return Boolean(iosNoteEditorInitialSig && computeNoteEditorSig(m) !== iosNoteEditorInitialSig);
+}
+
+function hasCueAuthDirtyInput(): boolean {
+  if (
+    cueTokenDraft.trim().length > 0 ||
+    dotCallbackDraft.trim().length > 0 ||
+    geminiCookieDraft.trim().length > 0 ||
+    xiaodouCookieDraft.trim().length > 0
+  ) {
+    return true;
+  }
+  const liveInputs = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    ".cue-stage-modal input:not([type='checkbox']):not([type='radio']), .cue-stage-modal textarea"
+  );
+  for (const el of liveInputs) {
+    if (el.value.trim().length > 0) return true;
+  }
+  return false;
+}
+
+function sanitizeIosDisplayPath(rawPath: string | null | undefined, fallbackName = "site_adapters.json"): string {
+  const raw = (rawPath ?? "").trim();
+  if (!raw) return `${t("应用沙盒")} / ${fallbackName}`;
+  const clean = raw.replace(/\\/g, "/");
+  const base = clean.split("/").filter(Boolean).pop() || fallbackName;
+  if (
+    /\/Containers\/Data\/Application\/[0-9A-Fa-f-]+/i.test(clean) ||
+    clean.startsWith("/var/mobile/") ||
+    clean.startsWith("/Users/")
+  ) {
+    return `${t("应用沙盒")} / ${base}`;
+  }
+  return raw;
 }
 
 function ensureIosTabLayoutLoaded(supportsProxy: boolean): void {
@@ -9082,28 +9160,39 @@ function iosMatchingAccounts(state:ManagerSnapshot,status:string):string[] {
 function renderIosSelectionSheet(state:ManagerSnapshot):string {
   const n = chatSelectedAccountKeys.size;
   const cancel = iosBatchStatusSheetOpen ? "ios-batch-status-cancel-btn" : chatMultiSelectConfirmDelete ? "chat-batch-delete-cancel" : "im-cancel";
-  const sheet = (title:string,detail:string,body:string)=>`<div class="ios-as-backdrop im-actions" id="ios-batch-status-backdrop" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
+  const sheet = (title:string,detail:string,body:string,dismissOnBackdrop = false)=>`<div class="ios-as-backdrop im-actions" id="ios-batch-status-backdrop" data-ios-as-backdrop="1"${dismissOnBackdrop ? ` data-ios-as-dismissable="1"` : ""} role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
     <div class="ios-as-card"><div class="ios-as-head"><div class="ios-as-title">${escapeHtml(title)}</div>${detail?`<div class="ios-as-msg">${escapeHtml(detail)}</div>`:""}</div>${body}</div>
     <div class="ios-as-card"><button id="${cancel}" type="button" class="ios-as-btn cancel">${tHtml("取消")}</button></div></div>`;
   if(iosRemoveChats && iosChatSelection) return sheet(t("从消息列表移除 {0} 个会话？",iosChatSelection.size),
     t("账号、群聊和聊天记录都会保留。重新打开或收到新消息时，会话会再次显示。"),
-    `<button type="button" id="im-unlist" class="ios-as-btn destructive">${tHtml("从列表移除")}</button>`);
+    `<button type="button" id="im-unlist" class="ios-as-btn destructive">${tHtml("从列表移除")}</button>`, false);
   if(!chatMultiSelectMode || mobileTab !== "contacts") return "";
   if(iosBatchStatusSheetOpen){
     const labels=[t("需重新登录"),t("已登录"),t("已限额"),t("代理异常"),t("未分组")];
     return sheet(t("按状态选择账号"), n?t("将替换当前选择"):"",iosStatuses.map((status,i)=>{
       const num=iosMatchingAccounts(state,status).length;
       return `<button type="button" class="ios-as-btn" data-ios-batch-status="${status}" ${!num?"disabled":""}>${escapeHtml(labels[i])}（${num}）</button>`;
-    }).join(""));
+    }).join(""), true);
   }
   if (n && chatMultiSelectConfirmDelete) {
     const names = state.accounts.filter(a=>chatSelectedAccountKeys.has(proxyHealthKey(a.providerId,a.uuid))).slice(0,3).map(a=>a.alias);
     return sheet(t("删除 {0} 个账号？",n),t("{0} 将从叠号移除。",names.join("、")+(n>3?"…":"")),
-      `<button type="button" class="ios-as-btn destructive" id="chat-batch-delete-confirm">${tHtml("删除账号")}</button>`);
+      `<button type="button" class="ios-as-btn destructive" id="chat-batch-delete-confirm">${tHtml("删除账号")}</button>`, false);
   }
   if (n && iosMoveGroup !== null) {
     const names = collectAllAccountGroupNames(state);
     const title = tHtml("移至分组");
+    const dirtyGuardHtml = iosMoveGroupDirtyGuardOpen
+      ? renderIosActionSheet({
+          title: t("放弃分组修改？"),
+          message: t("你已填写或选择了分组名称，直接关闭不会应用分组变更。"),
+          confirmLabel: t("放弃并关闭"),
+          confirmId: "ios-move-discard-btn",
+          cancelLabel: t("继续编辑"),
+          cancelId: "ios-move-keep-btn",
+          destructive: true,
+        })
+      : "";
     return `<div class="v2-sheet-backdrop im-actions im-move" id="ios-batch-status-backdrop">
       <div id="ios-move-sheet-panel" class="v2-sheet-panel ${iosMoveSheetJustOpened ? "just-opened" : ""}" role="dialog" aria-modal="true" aria-label="${title}">
         <div class="v2-sheet-grabber-wrap"><div class="v2-sheet-grabber"></div></div>
@@ -9123,6 +9212,7 @@ function renderIosSelectionSheet(state:ManagerSnapshot):string {
             placeholder="${tHtml("输入新分组名称")}" maxlength="64" value="${names.includes(iosMoveGroup) ? "" : escapeHtml(iosMoveGroup)}">
         </div>
       </div>
+      ${dirtyGuardHtml}
     </div>`;
   }
   return "";
@@ -12686,6 +12776,25 @@ async function setModal(
   }
   if (modal.kind === "note-editor" && next.kind !== "note-editor") {
     iosDeleteNoteConfirmOpen = false;
+    iosNoteEditorDirtyGuardOpen = false;
+    iosNoteEditorInitialSig = "";
+  }
+  if (next.kind === "note-editor" && modal.kind !== "note-editor") {
+    iosNoteEditorDirtyGuardOpen = false;
+    iosNoteEditorInitialSig = computeNoteEditorSig(next);
+  }
+  if (modal.kind === "group-knowledge" && next.kind !== "group-knowledge") {
+    iosKnowledgeDirtyGuardOpen = false;
+    iosKnowledgeInitialSig = "";
+    iosKnowledgeAdaptersInitialJson = "";
+  }
+  if (next.kind === "group-knowledge" && modal.kind !== "group-knowledge") {
+    iosKnowledgeDirtyGuardOpen = false;
+    iosKnowledgeInitialSig = computeKnowledgeSig(next);
+    iosKnowledgeAdaptersInitialJson = next.adaptersJsonDraft ?? "";
+  }
+  if (modal.kind === "cue-auth" && next.kind !== "cue-auth") {
+    iosCueAuthDirtyGuardOpen = false;
   }
   if (modal.kind === "custom-provider" && next.kind !== "custom-provider") {
     iosDeleteCustomProviderConfirm = null;
@@ -12816,7 +12925,7 @@ async function setModal(
       input.focus();
       input.select();
     }
-  } else if (next.kind === "group-knowledge") {
+  } else if (next.kind === "group-knowledge" && !isIosPlatform(snapshot?.platform)) {
     document.querySelector<HTMLTextAreaElement>("#modal-group-context-input")?.focus();
   } else if (next.kind === "settings" && snapshot?.platform !== "windows") {
     document.querySelector<HTMLInputElement>("#modal-shortcut-input")?.focus();
@@ -17769,6 +17878,72 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               `;
             })
             .join("");
+    if (isIosPlatform(state.platform)) {
+      const iosRowsHtml =
+        filtered.length === 0
+          ? `
+            <div class="ios-empty-card">
+              <div class="ios-empty-card-icon">${IOS_ICONS.folder}</div>
+              <div class="ios-empty-card-title">${tHtml("暂无群共享文件")}</div>
+              <div class="ios-empty-card-desc">${tHtml("在群聊中上传附件、分享图片或生成文件后，会自动按类型汇总到这里。")}</div>
+            </div>
+          `
+          : `
+            <div class="ios-section">
+              <div class="ios-group">
+                ${filtered
+                  .map((it, idx) => {
+                    const kindBadge =
+                      it.kind === "video"
+                        ? t("视频")
+                        : it.kind === "image"
+                          ? t("图片")
+                          : it.kind === "audio"
+                            ? t("音频")
+                            : t("文件");
+                    const sizeStr = formatFileBytes(it.sizeBytes);
+                    const timeStr = it.createdAtMs ? formatShortTime(it.createdAtMs) : "";
+                    const subParts = [it.senderName, sizeStr, timeStr].filter(Boolean).join(" · ");
+                    return `
+                      <div class="ios-gf-row">
+                        <span class="ios-gf-badge">${escapeHtml(kindBadge)}</span>
+                        <div class="ios-gf-meta">
+                          <div class="ios-gf-name">${escapeHtml(it.name)}</div>
+                          <div class="ios-gf-sub">${escapeHtml(subParts)}</div>
+                        </div>
+                        <div class="ios-gf-ops">
+                          <button class="ios-pill-btn tint" type="button" data-group-file-attach-idx="${idx}">${tHtml("引用")}</button>
+                          ${it.cacheFile ? `<button class="ios-pill-btn" type="button" data-media-save-cache="${escapeHtml(it.cacheFile)}" data-media-save-name="${escapeHtml(it.name)}">${tHtml("保存")}</button>` : ""}
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join("")}
+              </div>
+            </div>
+          `;
+      return `
+        <div class="ios-pushed-backdrop"></div>
+        <div id="ios-group-files-page" class="ios-pushed-page im-info ios-group-files-page" data-ios-page-key="group-files:${escapeHtml(fModal.groupId)}" role="dialog" aria-modal="true" aria-label="${tHtml("群共享文件")}">
+          ${renderIosRoomNavbar({
+            title: t("群共享文件"),
+            backLabel: t("返回"),
+            backId: "modal-cancel-btn",
+          })}
+          <div class="ios-scroll">
+            <div class="ios-page-seg-wrap">
+              <div class="ios-segmented" role="tablist">
+                <button class="${fModal.filter === "all" ? "active" : ""}" data-group-files-filter="all" type="button">${tHtml("全部")} (${allFiles.length})</button>
+                <button class="${fModal.filter === "video" ? "active" : ""}" data-group-files-filter="video" type="button">${tHtml("视频")} (${videoCount})</button>
+                <button class="${fModal.filter === "image" ? "active" : ""}" data-group-files-filter="image" type="button">${tHtml("图片")} (${imageCount})</button>
+                <button class="${fModal.filter === "file" ? "active" : ""}" data-group-files-filter="file" type="button">${tHtml("文件")} (${otherCount})</button>
+              </div>
+            </div>
+            ${iosRowsHtml}
+          </div>
+        </div>
+      `;
+    }
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <div class="modal-card group-files-modal">
@@ -18126,6 +18301,287 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       kModal.tab === "adapters"
         ? saving ? t("保存中...") : t("保存并热生效")
         : saving ? t("保存中...") : t("保存配置");
+
+    if (isIosPlatform(state.platform)) {
+      let iosTabBody = "";
+      if (kModal.tab === "context") {
+        iosTabBody = `
+          <div class="ios-section">
+            <div class="ios-section-header">${tHtml("共享背景与规则（自动注入本群对话）")}</div>
+            <div class="ios-group">
+              <textarea
+                id="modal-group-context-input"
+                class="ios-gk-textarea"
+                rows="8"
+                maxlength="8000"
+                placeholder="${tHtml("输入项目背景、输出规范或本群约定…")}"
+                ${saving ? "disabled" : ""}
+              >${escapeHtml(kModal.contextDraft)}</textarea>
+            </div>
+            <div class="ios-section-footer">${tHtml("提示：在群聊中可通过消息操作将重要结论沉淀到这里，最多 8000 字。当前")} <strong id="modal-group-context-count">${kModal.contextDraft.length}</strong> / 8000</div>
+          </div>
+        `;
+      } else if (kModal.tab === "skills") {
+        const iosPresetsHtml = GROUP_SKILL_PRESETS.map((p, idx) => {
+          const added = kModal.skillsDraft.some((s) => s.name === p.name);
+          return `<button class="ios-gk-preset-chip" data-add-skill-preset="${idx}" type="button" ${saving || added ? "disabled" : ""}>${added ? "✓" : "+"} ${escapeHtml(t(p.name))}</button>`;
+        }).join("");
+        const iosSkillsListHtml =
+          kModal.skillsDraft.length === 0
+            ? `
+              <div class="ios-empty-card">
+                <div class="ios-empty-card-icon">${IOS_ICONS.sparkles}</div>
+                <div class="ios-empty-card-title">${tHtml("尚未添加群技能")}</div>
+                <div class="ios-empty-card-desc">${tHtml("可点击上方快捷预设，或在下方新建复用指令模板。")}</div>
+              </div>
+            `
+            : `
+              <div class="ios-section">
+                <div class="ios-section-header">${tHtml("已添加群技能 ({0})", kModal.skillsDraft.length)}</div>
+                <div class="ios-group">
+                  ${kModal.skillsDraft
+                    .map(
+                      (s) => `
+                        <div class="ios-gk-skill-card ${s.enabled ? "" : "disabled"}">
+                          <div class="ios-gk-skill-head">
+                            <label class="skill-toggle-label">
+                              <input type="checkbox" data-toggle-skill-id="${escapeHtml(s.id)}" ${s.enabled ? "checked" : ""} ${saving ? "disabled" : ""} />
+                              <span class="skill-card-name">${escapeHtml(s.name)}</span>
+                            </label>
+                            <div class="ios-gf-ops">
+                              <button class="ios-pill-btn" data-edit-skill-id="${escapeHtml(s.id)}" type="button" ${saving ? "disabled" : ""}>${tHtml("编辑")}</button>
+                              <button class="ios-pill-btn danger" data-delete-skill-id="${escapeHtml(s.id)}" type="button" ${saving ? "disabled" : ""}>${tHtml("删除")}</button>
+                            </div>
+                          </div>
+                          <div class="ios-gk-skill-desc">${escapeHtml(s.description || s.content)}</div>
+                        </div>
+                      `
+                    )
+                    .join("")}
+                </div>
+              </div>
+            `;
+        iosTabBody = `
+          <div class="ios-section">
+            <div class="ios-section-header">${tHtml("快捷预设")}</div>
+            <div class="ios-gk-preset-strip">${iosPresetsHtml}</div>
+          </div>
+          ${iosSkillsListHtml}
+          <div class="ios-section">
+            <div class="ios-section-header">${escapeHtml(kModal.editingSkillId ? t("编辑共享技能") : t("添加自定义技能"))}</div>
+            <div class="ios-group">
+              <input id="modal-skill-name-input" class="ios-field-input" maxlength="48" placeholder="${tHtml("技能名称（如：代码审查规范）")}" value="${escapeHtml(kModal.skillNameDraft)}" ${saving ? "disabled" : ""} />
+              <input id="modal-skill-desc-input" class="ios-field-input" maxlength="120" placeholder="${tHtml("简短说明（选填）")}" value="${escapeHtml(kModal.skillDescDraft)}" ${saving ? "disabled" : ""} />
+              <textarea id="modal-skill-content-input" class="ios-gk-textarea ios-field-sep-top" rows="4" maxlength="2000" placeholder="${tHtml("输入注入给各 AI 成员的技能指令原文…")}" ${saving ? "disabled" : ""}>${escapeHtml(kModal.skillContentDraft)}</textarea>
+              <div class="ios-gk-form-actions">
+                ${kModal.editingSkillId ? `<button id="modal-skill-cancel-edit-btn" class="ios-pill-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消编辑")}</button>` : ""}
+                <button id="modal-skill-save-btn" class="ios-pill-btn primary" type="button" ${saving ? "disabled" : ""}>${escapeHtml(kModal.editingSkillId ? t("更新技能") : t("+ 添加技能"))}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (kModal.tab === "roles") {
+        const hasMuseMember = latestGroup.members.some((m) => m.providerId === "muse");
+        const groupMuseMode = kModal.museSessionModeDraft;
+        const iosGroupMuseHtml = hasMuseMember
+          ? `
+            <div class="ios-section">
+              <div class="ios-section-header">${tHtml("群默认 Muse 会话模式")}</div>
+              <div class="ios-group">
+                <select id="modal-group-muse-session-mode" class="ios-field-select" ${saving ? "disabled" : ""}>
+                  <option value="side_chat" ${groupMuseMode === "side_chat" ? "selected" : ""}>${tHtml("旁聊（独立群会话，不污染主聊天）")}</option>
+                  <option value="main" ${groupMuseMode === "main" ? "selected" : ""}>${tHtml("主会话（直接发到 Muse 主对话框）")}</option>
+                </select>
+              </div>
+            </div>
+          `
+          : "";
+        const iosRoleCardsHtml = latestGroup.members
+          .map((m) => {
+            const meta = resolveMemberMeta(state, m);
+            const roleRec = kModal.rolesDraft.find((r) => sameAccountKey(r.member, m));
+            const curRole = roleRec?.role ?? "";
+            const curWorkNote = roleRec?.workNote ?? "";
+            const curCueAgentUid = roleRec?.cueAgentUid ?? "";
+            const isMuseMember = m.providerId === "muse";
+            const curMuseMode = isMuseMember ? (roleRec?.museSessionMode ?? "") : "";
+            const effectiveMuseMode = isMuseMember ? (curMuseMode || groupMuseMode) : "side_chat";
+            const museRoleSelectHtml = isMuseMember
+              ? `
+                <select
+                  class="ios-field-select ios-field-sep-top role-muse-mode-select"
+                  data-role-muse-mode-provider="${escapeHtml(m.providerId)}"
+                  data-role-muse-mode-uuid="${escapeHtml(m.uuid)}"
+                  ${saving ? "disabled" : ""}
+                >
+                  <option value="" ${!curMuseMode ? "selected" : ""}>${tHtml("跟随群默认（当前：{0}）", groupMuseMode === "main" ? t("主会话") : t("旁聊"))}</option>
+                  <option value="side_chat" ${curMuseMode === "side_chat" ? "selected" : ""}>${tHtml("旁聊（独立群会话）")}</option>
+                  <option value="main" ${curMuseMode === "main" ? "selected" : ""}>${tHtml("主会话（Muse 主对话框）")}</option>
+                </select>
+              `
+              : "";
+            const cueAgentsList =
+              !meta.isExternal && meta.acc?.providerId === "cue" ? (meta.acc.cueAgents ?? []) : [];
+            const cueRoleSelectHtml =
+              cueAgentsList.length > 0
+                ? `
+                  <select
+                    class="ios-field-select ios-field-sep-top role-cue-agent-select"
+                    data-role-cue-agent-provider="${escapeHtml(m.providerId)}"
+                    data-role-cue-agent-uuid="${escapeHtml(m.uuid)}"
+                    ${saving ? "disabled" : ""}
+                  >
+                    <option value="" ${!curCueAgentUid ? "selected" : ""}>${tHtml("默认 Cue Agent（按群聊会话自动）")}</option>
+                    ${cueAgentsList
+                      .map(
+                        (ag) =>
+                          `<option value="${escapeHtml(ag.agentUid)}" ${curCueAgentUid === ag.agentUid ? "selected" : ""}>${tHtml("Cue 角色：{0}", escapeHtml(ag.name))}</option>`
+                      )
+                      .join("")}
+                  </select>
+                `
+                : "";
+            const binding = !meta.isExternal
+              ? (latestGroup.threadBindings ?? []).find((tb) => sameAccountKey(tb.member, m))
+              : undefined;
+            let boundShort = "";
+            if (binding) {
+              try {
+                const u = new URL(binding.threadUrl);
+                boundShort = `${u.hostname}${u.pathname}`;
+              } catch {
+                boundShort = binding.threadUrl;
+              }
+            }
+            const threadHtml = meta.isExternal
+              ? `<div class="ios-gk-role-thread"><span class="ios-gk-role-thread-text">${tHtml("无状态直连（每轮携带完整上下文）")}</span></div>`
+              : isMuseMember && effectiveMuseMode === "main"
+                ? `<div class="ios-gk-role-thread"><span class="ios-gk-role-thread-text">${tHtml("使用 Muse 主会话")}</span></div>`
+                : binding
+                  ? `<div class="ios-gk-role-thread"><span class="ios-gk-role-thread-text">${tHtml("已绑定专属会话 · {0}", escapeHtml(boundShort))}</span><button class="ios-pill-btn" data-reset-thread-provider="${escapeHtml(m.providerId)}" data-reset-thread-uuid="${escapeHtml(m.uuid)}" type="button" ${saving ? "disabled" : ""}>${tHtml("重置会话")}</button></div>`
+                  : `<div class="ios-gk-role-thread"><span class="ios-gk-role-thread-text">${tHtml("首次发消息时自动创建专属会话")}</span></div>`;
+            return `
+              <div class="ios-section">
+                <div class="ios-group">
+                  <div class="ios-gk-role-head">
+                    ${renderMemberAvatarNode(state, meta.acc, meta.alias, "mini", meta.ext?.kind, meta.ext?.avatarUrl)}
+                    <span class="ios-gk-role-name">${escapeHtml(meta.alias)}</span>
+                    <span class="ios-gf-badge">${escapeHtml(meta.providerShort)}</span>
+                  </div>
+                  <input
+                    class="ios-field-input"
+                    maxlength="120"
+                    data-role-provider="${escapeHtml(m.providerId)}"
+                    data-role-uuid="${escapeHtml(m.uuid)}"
+                    placeholder="${tHtml("成员分工（如：需求拆解与结论校验）")}"
+                    value="${escapeHtml(curRole)}"
+                    ${saving ? "disabled" : ""}
+                  />
+                  <textarea
+                    class="ios-gk-textarea ios-field-sep-top"
+                    rows="3"
+                    maxlength="4000"
+                    data-worknote-provider="${escapeHtml(m.providerId)}"
+                    data-worknote-uuid="${escapeHtml(m.uuid)}"
+                    placeholder="${tHtml("个人长期工作笔记（派活/重开新聊天自动带上）")}"
+                    ${saving ? "disabled" : ""}
+                  >${escapeHtml(curWorkNote)}</textarea>
+                  ${museRoleSelectHtml}
+                  ${cueRoleSelectHtml}
+                  ${threadHtml}
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+        iosTabBody = `
+          ${iosGroupMuseHtml}
+          <div class="ios-section-header">${tHtml("成员分工与长期工作笔记")}</div>
+          ${iosRoleCardsHtml || `<div class="ios-empty-card"><div class="ios-empty-card-title">${tHtml("暂无群成员")}</div></div>`}
+        `;
+      } else if (kModal.tab === "templates" || kModal.tab === "automation") {
+        iosTabBody = `<div class="ios-section"><div class="ios-group ios-group-padded">${tabBody}</div></div>`;
+      } else {
+        const snap = kModal.adaptersSnap;
+        const chipsHtml = (snap?.adapters ?? [])
+          .map(
+            (a) =>
+              `<span class="ios-gk-adapter-chip" title="${escapeHtml(a.hostPatterns.join(", "))}">${escapeHtml(a.name)} (${escapeHtml(a.id)})</span>`
+          )
+          .join("");
+        const safePath = sanitizeIosDisplayPath(snap?.overridePath, "site_adapters.json");
+        iosTabBody = `
+          <div class="ios-section">
+            <div class="ios-section-header">${tHtml("内置站点规则")}</div>
+            <div class="ios-group">
+              <div class="ios-gk-adapter-chips">${chipsHtml || `<span class="ios-gk-skill-desc">${tHtml("正在读取规则…")}</span>`}</div>
+              <div class="ios-gk-role-thread">
+                <span class="ios-gk-role-thread-text">${tHtml("配置文件")}：${escapeHtml(safePath)}</span>
+              </div>
+            </div>
+          </div>
+          <div class="ios-section">
+            <div class="ios-section-header">${tHtml("热覆盖 JSON（保存即生效）")}</div>
+            <div class="ios-group">
+              <textarea
+                id="modal-adapters-json-input"
+                class="ios-gk-textarea code"
+                rows="7"
+                placeholder='${tHtml("可选：输入 JSON 数组覆盖内置规则…")}'
+                ${saving ? "disabled" : ""}
+              >${escapeHtml(kModal.adaptersJsonDraft)}</textarea>
+              <div class="ios-gk-form-actions">
+                <button id="modal-adapters-reset-btn" class="ios-pill-btn" type="button" ${saving || !snap?.hasOverrides ? "disabled" : ""}>${tHtml("恢复内置默认")}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const dirtyGuardHtml = iosKnowledgeDirtyGuardOpen
+        ? renderIosActionSheet({
+            title: t("有未保存的修改"),
+            message: t("直接离开将丢失刚才编辑的共享上下文或技能配置。"),
+            confirmLabel: t("放弃修改并离开"),
+            confirmId: "ios-gk-discard-btn",
+            cancelLabel: t("继续编辑"),
+            cancelId: "ios-gk-keep-btn",
+            destructive: true,
+          })
+        : "";
+      const hasProTabs = hasProExtensions();
+      const saveBtnText = saving ? t("保存中…") : t("保存");
+
+      return `
+        <div class="ios-pushed-backdrop"></div>
+        <div id="ios-group-knowledge-page" class="ios-pushed-page im-info ios-group-knowledge-page" data-ios-page-key="group-knowledge:${escapeHtml(latestGroup.id)}" role="dialog" aria-modal="true" aria-label="${tHtml("共享上下文与技能")}">
+          ${renderIosRoomNavbar({
+            title: t("共享上下文与技能"),
+            backLabel: t("返回"),
+            backId: "ios-gk-back-btn",
+            disabled: saving,
+            rightHtml: `<button id="modal-confirm-btn" class="im-room-action" type="button" ${saving ? "disabled" : ""}>${escapeHtml(saveBtnText)}</button>`,
+          })}
+          <div class="ios-scroll" data-ios-dismiss-kb="1">
+            <div class="ios-page-seg-wrap">
+              <div class="ios-segmented ${hasProTabs ? "is-scrollable" : ""}" role="tablist">
+                <button class="${kModal.tab === "context" ? "active" : ""}" data-knowledge-tab="context" type="button" ${saving ? "disabled" : ""}>${tHtml("上下文")}</button>
+                <button class="${kModal.tab === "skills" ? "active" : ""}" data-knowledge-tab="skills" type="button" ${saving ? "disabled" : ""}>${tHtml("技能({0})", enabledCount)}</button>
+                <button class="${kModal.tab === "roles" ? "active" : ""}" data-knowledge-tab="roles" type="button" ${saving ? "disabled" : ""}>${tHtml("分工")}</button>
+                ${hasProTabs ? `
+                  <button class="${kModal.tab === "templates" ? "active" : ""}" data-knowledge-tab="templates" type="button" ${saving ? "disabled" : ""}>${tHtml("模板")}</button>
+                  <button class="${kModal.tab === "automation" ? "active" : ""}" data-knowledge-tab="automation" type="button" ${saving ? "disabled" : ""}>${tHtml("自动化")}</button>
+                ` : ""}
+                <button class="${kModal.tab === "adapters" ? "active" : ""}" data-knowledge-tab="adapters" type="button" ${saving ? "disabled" : ""}>${tHtml("规则{0}", kModal.adaptersSnap?.hasOverrides ? "*" : "")}</button>
+              </div>
+            </div>
+            ${kModal.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(kModal.error))}</div></div>` : ""}
+            ${iosTabBody}
+          </div>
+          ${dirtyGuardHtml}
+        </div>
+      `;
+    }
 
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
@@ -20136,6 +20592,86 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               : ""
           }</div>`
         : "";
+    if (isIosPlatform(state.platform)) {
+      const noteTitle = nModal.previewMode
+        ? nModal.titleDraft.trim() || t("未命名笔记")
+        : isNew
+          ? t("新建笔记")
+          : t("编辑笔记");
+      const dirtyGuardHtml = iosNoteEditorDirtyGuardOpen
+        ? renderIosActionSheet({
+            title: t("放弃未保存的笔记？"),
+            message: t("当前笔记内容已有修改，离开不会自动保存。"),
+            confirmLabel: t("放弃修改"),
+            confirmId: "ios-note-discard-btn",
+            cancelLabel: t("继续编辑"),
+            cancelId: "ios-note-keep-btn",
+            destructive: true,
+          })
+        : "";
+      const deleteConfirmHtml =
+        iosDeleteNoteConfirmOpen && !isNew
+          ? renderIosActionSheet({
+              title: t("删除笔记「{0}」？", nModal.titleDraft.trim() || t("未命名笔记")),
+              message: t("删除后无法恢复，确定要删除这条笔记吗？"),
+              confirmLabel: t("删除笔记"),
+              confirmId: "ios-note-delete-confirm-btn",
+              cancelLabel: t("取消"),
+              cancelId: "ios-note-delete-cancel-btn",
+              destructive: true,
+            })
+          : "";
+      return `
+        <div class="ios-pushed-backdrop"></div>
+        <div id="ios-note-editor-page" class="ios-pushed-page im-info ios-note-editor-page" data-ios-page-key="note-editor:${escapeHtml(nModal.noteId ?? "new")}" role="dialog" aria-modal="true" aria-label="${escapeHtml(noteTitle)}">
+          ${renderIosRoomNavbar({
+            title: noteTitle,
+            backLabel: t("取消"),
+            leftHtml: `<button id="ios-note-cancel-btn" class="im-room-cancel" type="button" ${saving ? "disabled" : ""}>${tHtml("取消")}</button>`,
+            rightHtml: `<button id="note-save-btn" class="im-room-action" type="button" ${saving ? "disabled" : ""}>${saving ? tHtml("保存中…") : tHtml("保存")}</button>`,
+          })}
+          <div class="ios-scroll" data-ios-dismiss-kb="1">
+            ${nModal.error ? `<div class="ios-section"><div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(nModal.error))}</div></div>` : ""}
+            ${
+              nModal.previewMode
+                ? `
+                  <div class="ios-section">
+                    <div class="ios-group ios-note-preview-card">
+                      ${previewMetaHtml}
+                      <div class="note-preview-box md-rendered">${renderMessageTextWithMentions(nModal.contentDraft || t("（暂无正文）"), [])}</div>
+                    </div>
+                  </div>
+                `
+                : `
+                  <div class="ios-section">
+                    <div class="ios-group">
+                      <input id="note-title-input" class="ios-field-input" maxlength="120" placeholder="${tHtml("笔记标题（留空将自动取正文首行）")}" value="${escapeHtml(nModal.titleDraft)}" ${saving ? "disabled" : ""} />
+                      <input id="note-tags-input" class="ios-field-input" maxlength="200" placeholder="${tHtml("标签（逗号分隔，如：方案, 待办）")}" value="${escapeHtml(nModal.tagsDraft)}" ${saving ? "disabled" : ""} />
+                      ${nModal.sourceLabelDraft ? `<div class="ios-gk-role-thread"><span class="ios-gk-role-thread-text">${escapeHtml(nModal.sourceLabelDraft)}</span></div>` : ""}
+                    </div>
+                  </div>
+                  <div class="ios-section">
+                    <div class="ios-group">
+                      <textarea id="note-content-input" class="ios-note-textarea" rows="12" maxlength="50000" placeholder="${tHtml("记录想法、结论或摘录（支持 Markdown）…")}" ${saving ? "disabled" : ""}>${escapeHtml(nModal.contentDraft)}</textarea>
+                    </div>
+                  </div>
+                `
+            }
+          </div>
+          <div class="ios-note-bottom-bar">
+            <button id="note-copy-btn" class="ios-pill-btn" type="button" ${!nModal.contentDraft.trim() ? "disabled" : ""}>${tHtml("复制")}</button>
+            <button id="note-pin-toggle-btn" class="ios-pill-btn ${nModal.pinnedDraft ? "tint" : ""}" type="button" ${saving ? "disabled" : ""}>${nModal.pinnedDraft ? tHtml("已置顶 ★") : tHtml("置顶 ☆")}</button>
+            <button id="note-preview-toggle-btn" class="ios-pill-btn" type="button">${nModal.previewMode ? tHtml("编辑") : tHtml("预览")}</button>
+            ${canInsertChat ? `<button id="note-insert-chat-btn" class="ios-pill-btn tint" type="button" ${!nModal.contentDraft.trim() ? "disabled" : ""}>${tHtml("发给对话")}</button>` : ""}
+            ${activeGrp && viewMode === "groups" ? `<button id="note-push-group-ctx-btn" class="ios-pill-btn" type="button" ${saving || !nModal.contentDraft.trim() ? "disabled" : ""}>${tHtml("写入上下文")}</button>` : ""}
+            ${!isNew ? `<button id="note-export-md-btn" class="ios-pill-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("导出")}</button>` : ""}
+            ${!isNew ? `<button id="note-delete-btn" class="ios-pill-btn danger" type="button" ${saving ? "disabled" : ""}>${tHtml("删除")}</button>` : ""}
+          </div>
+          ${deleteConfirmHtml}
+          ${dirtyGuardHtml}
+        </div>
+      `;
+    }
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card group-knowledge-modal-card note-editor-card">
@@ -20606,9 +21142,22 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     }
     const directOverlay =
       acc.authState === "authenticated" ? fullscreenOverlay : "";
+    const cueDirtyGuardHtml =
+      isIosPlatform(state.platform) && iosCueAuthDirtyGuardOpen
+        ? renderIosActionSheet({
+            title: t("放弃已填写的登录凭据？"),
+            message: t("你已粘贴或输入了凭据内容，直接关闭将丢弃未验证的输入。"),
+            confirmLabel: t("放弃并关闭"),
+            confirmId: "ios-cue-auth-discard-btn",
+            cancelLabel: t("继续填写"),
+            cancelId: "ios-cue-auth-keep-btn",
+            destructive: true,
+          })
+        : "";
     return `
       <div class="${modalOverlayClass()} ${directOverlay}" role="dialog" aria-modal="true">
         ${renderNativeDirectStageCard(state, accProvider, acc, true)}
+        ${cueDirtyGuardHtml}
       </div>
     `;
   }
@@ -21286,6 +21835,31 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       bodyHtml = `<pre class="media-preview-text">${escapeHtml(previewText)}</pre>`;
     } else {
       bodyHtml = `<div class="modal-hint">${tHtml("当前格式暂不支持内置全文预览，可保存到下载目录打开。")}</div>`;
+    }
+    if (isIosPlatform(state.platform)) {
+      const saveBtnHtml = mp.localPath
+        ? `<button class="ios-pill-btn primary" data-media-save-cache="${escapeHtml(mp.localPath)}" data-media-save-name="${escapeHtml(mp.name)}" type="button">${mp.mediaKind === "image" || mp.mediaKind === "video" ? tHtml("保存到相册") : tHtml("保存到文件")}</button>`
+        : isSafeExternalHttpUrl(mp.url) || mp.url.trim().toLowerCase().startsWith("data:")
+          ? `<button class="ios-pill-btn primary" data-media-save-url="${escapeHtml(mp.url)}" data-media-save-name="${escapeHtml(mp.name)}" data-media-save-mime="${escapeHtml(mp.mimeType ?? "")}" type="button">${mp.mediaKind === "image" || mp.mediaKind === "video" ? tHtml("保存到相册") : tHtml("保存到文件")}</button>`
+          : "";
+      return `
+        <div class="ios-pushed-backdrop"></div>
+        <div id="ios-media-preview-page" class="ios-pushed-page im-info ios-media-preview-page" data-ios-page-key="media-preview" role="dialog" aria-modal="true" aria-label="${escapeHtml(mp.name)}">
+          ${renderIosRoomNavbar({
+            title: mp.name,
+            backLabel: t("返回"),
+            backId: "modal-cancel-btn",
+          })}
+          <div class="ios-scroll">
+            <div class="ios-media-preview-stage">${bodyHtml}</div>
+          </div>
+          <div class="ios-note-bottom-bar">
+            ${previewText ? `<button id="media-preview-copy-btn" class="ios-pill-btn" type="button">${tHtml("复制全文")}</button>` : ""}
+            ${saveBtnHtml}
+            ${!mp.localPath && isSafeExternalHttpUrl(mp.url) ? `<a class="ios-pill-btn" href="${escapeHtml(mp.url)}" target="_blank" rel="noopener noreferrer">${tHtml("打开原链接")}</a>` : ""}
+          </div>
+        </div>
+      `;
     }
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
@@ -28095,7 +28669,20 @@ function render(): void {
           })
         : "";
     const iosChatSettingsHtml =
-      onIosRoot && iosChatSettingsOpen && (modal.kind === "none" || modal.kind === "cue-auth" || modal.kind === "group" || modal.kind === "rename")
+      onIosRoot &&
+      iosChatSettingsOpen &&
+      (modal.kind === "none" ||
+        modal.kind === "cue-auth" ||
+        modal.kind === "group" ||
+        modal.kind === "rename" ||
+        modal.kind === "group-files" ||
+        modal.kind === "group-knowledge" ||
+        modal.kind === "media-preview" ||
+        modal.kind === "note-editor" ||
+        modal.kind === "prompt-templates" ||
+        modal.kind === "remove" ||
+        modal.kind === "delete-group" ||
+        modal.kind === "confirmRelogin")
         ? (() => {
             const {
               settingsPageHtml,
@@ -28509,7 +29096,16 @@ function render(): void {
         backdropEl: document.querySelector<HTMLElement>("#ios-batch-status-backdrop"),
         scrollSelector: ".im-group-list",
         headerSelector: ".v2-sheet-grabber-wrap, .v2-sheet-header",
+        onBeforeDismiss: () => {
+          if (iosMoveGroup && iosMoveGroup.trim().length > 0) {
+            iosMoveGroupDirtyGuardOpen = true;
+            render();
+            return false;
+          }
+          return true;
+        },
         onDismissed: () => {
+          iosMoveGroupDirtyGuardOpen = false;
           iosMoveGroup = null;
           render();
         },
@@ -28569,8 +29165,20 @@ function render(): void {
       attachIosSheetDragDismiss({
         sheetEl: document.querySelector<HTMLElement>(".inline-modal.ios-sheet-modal > .modal-card"),
         backdropEl: document.querySelector<HTMLElement>(".inline-modal.ios-sheet-modal"),
-        onBeforeDismiss: () => !isModalCloseBlocked(modal),
+        onBeforeDismiss: () => {
+          if (isModalCloseBlocked(modal)) return false;
+          if (modal.kind === "remove" || modal.kind === "delete-group" || modal.kind === "confirmRelogin") {
+            return false;
+          }
+          if (modal.kind === "cue-auth" && hasCueAuthDirtyInput()) {
+            iosCueAuthDirtyGuardOpen = true;
+            render();
+            return false;
+          }
+          return true;
+        },
         onDismissed: () => {
+          iosCueAuthDirtyGuardOpen = false;
           void closeCurrentModal({ skipAnim: true });
         },
       });
@@ -28643,6 +29251,46 @@ function render(): void {
         pageEl: document.querySelector<HTMLElement>("#ios-welfare-page"),
         canSwipe: () => !isModalCloseBlocked(modal),
         onCommitPop: () => {
+          void closeCurrentModal({ skipAnim: true });
+        },
+      });
+    } else if (modal.kind === "group-knowledge") {
+      attachIosEdgeSwipeBack({
+        pageEl: document.querySelector<HTMLElement>("#ios-group-knowledge-page"),
+        canSwipe: () => modal.kind === "group-knowledge" && !modal.saving && !iosKnowledgeDirtyGuardOpen,
+        onBeforePop: () => {
+          if (modal.kind !== "group-knowledge") return true;
+          if (isIosKnowledgeDirty(modal)) {
+            iosKnowledgeDirtyGuardOpen = true;
+            render();
+            return false;
+          }
+          return true;
+        },
+        onCommitPop: () => {
+          iosKnowledgeDirtyGuardOpen = false;
+          void closeCurrentModal({ skipAnim: true });
+        },
+      });
+    } else if (modal.kind === "note-editor") {
+      attachIosEdgeSwipeBack({
+        pageEl: document.querySelector<HTMLElement>("#ios-note-editor-page"),
+        canSwipe: () =>
+          modal.kind === "note-editor" &&
+          !modal.saving &&
+          !iosNoteEditorDirtyGuardOpen &&
+          !iosDeleteNoteConfirmOpen,
+        onBeforePop: () => {
+          if (modal.kind !== "note-editor") return true;
+          if (isIosNoteEditorDirty(modal)) {
+            iosNoteEditorDirtyGuardOpen = true;
+            render();
+            return false;
+          }
+          return true;
+        },
+        onCommitPop: () => {
+          iosNoteEditorDirtyGuardOpen = false;
           void closeCurrentModal({ skipAnim: true });
         },
       });
@@ -30390,6 +31038,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector("#ios-more-backdrop")?.addEventListener("click", (ev) => {
     if (ev.target === ev.currentTarget) {
+      ev.preventDefault();
+      ev.stopPropagation();
       void animateIosSheetDismiss(
         document.querySelector<HTMLElement>("#ios-more-panel"),
         ev.currentTarget as HTMLElement,
@@ -31343,6 +31993,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
   document.querySelector("#ios-group-collab-backdrop")?.addEventListener("click", (ev) => {
     if (ev.target === ev.currentTarget) {
+      ev.preventDefault();
+      ev.stopPropagation();
       void animateIosSheetDismiss(
         document.querySelector<HTMLElement>("#ios-group-collab-sheet"),
         ev.currentTarget as HTMLElement,
@@ -32660,24 +33312,37 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     );
   });
   document.querySelector("#ios-batch-status-backdrop")?.addEventListener("click", (ev) => {
-    if (ev.target === ev.currentTarget) {
-      const bd = ev.currentTarget as HTMLElement;
-      const done = () => {
-        iosMoveGroup = null;
-        iosRemoveChats = false;
-        chatMultiSelectConfirmDelete = false;
-        iosBatchStatusSheetOpen = false;
+    if (ev.target !== ev.currentTarget) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const bd = ev.currentTarget as HTMLElement;
+    const movePanel = bd.querySelector<HTMLElement>("#ios-move-sheet-panel");
+    if (movePanel) {
+      if (iosMoveGroup && iosMoveGroup.trim().length > 0) {
+        iosMoveGroupDirtyGuardOpen = true;
         render();
-      };
-      const movePanel = bd.querySelector<HTMLElement>("#ios-move-sheet-panel");
-      if (movePanel) {
-        void animateIosSheetDismiss(movePanel, bd, done);
-      } else if (bd.classList.contains("ios-as-backdrop")) {
-        void animateIosActionSheetDismiss(bd, done);
-      } else {
-        done();
+        return;
       }
+      void animateIosSheetDismiss(movePanel, bd, () => {
+        iosMoveGroupDirtyGuardOpen = false;
+        iosMoveGroup = null;
+        render();
+      });
     }
+    // ActionSheet variants (.ios-as-backdrop) are governed by attachIosActionSheetDrag
+    // using explicit data-ios-as-dismissable="1" (safe selections only; destructive confirmations stay locked).
+  });
+  document.querySelector("#ios-move-discard-btn")?.addEventListener("click", () => {
+    iosMoveGroupDirtyGuardOpen = false;
+    iosMoveGroup = null;
+    render();
+  });
+  document.querySelector("#ios-move-keep-btn")?.addEventListener("click", (ev) => {
+    const bd = (ev.currentTarget as HTMLElement).closest<HTMLElement>(".ios-as-backdrop");
+    void animateIosActionSheetDismiss(bd, () => {
+      iosMoveGroupDirtyGuardOpen = false;
+      render();
+    });
   });
   document.querySelectorAll<HTMLElement>("[data-ios-batch-status]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -41771,6 +42436,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             if (modal === currentModal) {
               currentModal.adaptersSnap = snap;
               currentModal.adaptersJsonDraft = snap.overrideJson ?? "";
+              iosKnowledgeAdaptersInitialJson = currentModal.adaptersJsonDraft;
               currentModal.adaptersLoaded = true;
               render();
             }
@@ -43609,10 +44275,77 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   // Compact bottom sheet scrim tap-to-dismiss + subtle switch haptics on iOS
   if (isIosPlatform(state.platform)) {
-    document.querySelector<HTMLElement>(".inline-modal.ios-sheet-modal")?.addEventListener("click", (ev) => {
-      if (ev.target === ev.currentTarget && !isModalCloseBlocked(modal)) {
-        void closeCurrentModal();
+    document.querySelector("#ios-gk-back-btn")?.addEventListener("click", () => {
+      if (modal.kind !== "group-knowledge" || modal.saving) return;
+      if (isIosKnowledgeDirty(modal)) {
+        iosKnowledgeDirtyGuardOpen = true;
+        render();
+        return;
       }
+      iosKnowledgeDirtyGuardOpen = false;
+      void closeCurrentModal();
+    });
+    document.querySelector("#ios-gk-discard-btn")?.addEventListener("click", () => {
+      iosKnowledgeDirtyGuardOpen = false;
+      void closeCurrentModal();
+    });
+    document.querySelector("#ios-gk-keep-btn")?.addEventListener("click", (ev) => {
+      const bd = (ev.currentTarget as HTMLElement).closest<HTMLElement>(".ios-as-backdrop");
+      void animateIosActionSheetDismiss(bd, () => {
+        iosKnowledgeDirtyGuardOpen = false;
+        render();
+      });
+    });
+    document.querySelector("#ios-note-cancel-btn")?.addEventListener("click", () => {
+      if (modal.kind !== "note-editor" || modal.saving) return;
+      if (isIosNoteEditorDirty(modal)) {
+        iosNoteEditorDirtyGuardOpen = true;
+        render();
+        return;
+      }
+      iosNoteEditorDirtyGuardOpen = false;
+      void closeCurrentModal();
+    });
+    document.querySelector("#ios-note-discard-btn")?.addEventListener("click", () => {
+      iosNoteEditorDirtyGuardOpen = false;
+      void closeCurrentModal();
+    });
+    document.querySelector("#ios-note-keep-btn")?.addEventListener("click", (ev) => {
+      const bd = (ev.currentTarget as HTMLElement).closest<HTMLElement>(".ios-as-backdrop");
+      void animateIosActionSheetDismiss(bd, () => {
+        iosNoteEditorDirtyGuardOpen = false;
+        render();
+      });
+    });
+    document.querySelector("#ios-cue-auth-discard-btn")?.addEventListener("click", () => {
+      iosCueAuthDirtyGuardOpen = false;
+      cueTokenDraft = "";
+      dotCallbackDraft = "";
+      geminiCookieDraft = "";
+      clearXiaodouAuthDrafts();
+      void closeCurrentModal();
+    });
+    document.querySelector("#ios-cue-auth-keep-btn")?.addEventListener("click", (ev) => {
+      const bd = (ev.currentTarget as HTMLElement).closest<HTMLElement>(".ios-as-backdrop");
+      void animateIosActionSheetDismiss(bd, () => {
+        iosCueAuthDirtyGuardOpen = false;
+        render();
+      });
+    });
+    document.querySelector<HTMLElement>(".inline-modal.ios-sheet-modal")?.addEventListener("click", (ev) => {
+      if (ev.target !== ev.currentTarget) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (isModalCloseBlocked(modal)) return;
+      if (modal.kind === "remove" || modal.kind === "delete-group" || modal.kind === "confirmRelogin") {
+        return;
+      }
+      if (modal.kind === "cue-auth" && hasCueAuthDirtyInput()) {
+        iosCueAuthDirtyGuardOpen = true;
+        render();
+        return;
+      }
+      void closeCurrentModal();
     });
     document.querySelectorAll<HTMLElement>(".ios-switch").forEach((sw) => {
       sw.addEventListener("click", () => triggerIosHaptic("selection"));
@@ -46287,6 +47020,36 @@ async function bootstrap(): Promise<void> {
       "listen:update-progress"
     ),
   ]);
+
+  document.addEventListener("click", (ev) => {
+    const target = ev.target as HTMLElement | null;
+    if (
+      groupRoundExpanded &&
+      snapshot?.platform === "ios" &&
+      target &&
+      !target.closest(".im-round") &&
+      !target.closest(".group-round-toggle")
+    ) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const liveSlot = document.querySelector<HTMLElement>("#group-live-status-slot");
+      const grp = snapshot.groupChats.find((g) => g.id === snapshot?.activeGroupId);
+      const closeRound = () => {
+        groupRoundExpanded = false;
+        if (liveSlot && snapshot && grp) {
+          liveSlot.innerHTML = renderGroupLiveStatusSlotHtml(snapshot, grp);
+          bindGroupLiveStatusEvents();
+        }
+      };
+      const roundEl = liveSlot?.querySelector<HTMLElement>(".im-round") ?? null;
+      if (roundEl) {
+        void animateIosPopoverDismiss(roundEl, closeRound);
+      } else {
+        closeRound();
+      }
+      return;
+    }
+  }, { capture: true });
 
   document.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement | null;

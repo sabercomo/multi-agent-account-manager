@@ -1027,7 +1027,7 @@ export function renderIosChatSettingsPage(opts: {
   let confirmOverlayHtml = "";
   if (confirmAction === "new-topic" && isGroup) {
     confirmOverlayHtml = `
-      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+      <div class="ios-as-backdrop" data-ios-as-backdrop="1" data-ios-as-dismissable="1">
         <div class="ios-as-card">
           <div class="ios-as-head">
             <div class="ios-as-title">${esc(tr("开启新话题", "Start New Topic"))}</div>
