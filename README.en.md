@@ -2,7 +2,7 @@
 
 Keep your Muse, Dot, Cue and other AI accounts in one contact list. Chat with one at a time, or invite several into a group to work together.
 
-**[Download for Windows, macOS and iOS](https://github.com/sabercomo/multi-agent-account-manager/releases)** · [Desktop source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui) · [iOS source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-ui) · [Upstream project](https://github.com/ldjx7/multi-agent-account-manager)
+**[Download for Windows, macOS and iOS](https://github.com/sabercomo/multi-agent-account-manager/releases)** · [Desktop source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui) · [iOS source](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-0917-merge) · [Upstream project](https://github.com/ldjx7/multi-agent-account-manager)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/desktop-t3/desktop-dark.png">
@@ -30,40 +30,48 @@ Click **+** in Contacts to choose a platform, add a name and group, then sign in
 
 <sub>T3 frontend on Windows 10 with sample accounts and messages. <a href="docs/desktop-t3/windows-light.png">Light mode</a> · <a href="docs/desktop-t3/windows-dark.png">Dark mode</a> · <a href="docs/desktop-t3/windows-platforms.png">Add an account</a></sub>
 
-## iOS · Messages, contacts and group chat
+## iOS 0.9.18 · Messages, contacts and group chat
 
-Filter unread conversations in Messages, then select and regroup accounts in Contacts. Search a group by member or message text and tap a result to jump to the original message.
+Filter unread conversations in Messages, then select and regroup accounts in Contacts. Swipe left in a chat to open details and swipe right from the left edge to return. Search a group by member or message text.
+
+**[Download iOS 0.9.18 IPA](https://github.com/sabercomo/multi-agent-account-manager/releases/download/ios-v0.9.18-redesign.1/account-manager-ios-unsigned.ipa)** · [Release notes and SHA-256](https://github.com/sabercomo/multi-agent-account-manager/releases/tag/ios-v0.9.18-redesign.1)
 
 <p align="center">
-  <img src="docs/ios-redesign/v12/messages.png" width="30%" alt="Messages on iPhone 17">
+  <img src="docs/ios-redesign/0.9.18/messages.png" width="30%" alt="Messages on iPhone 17">
   &nbsp;
-  <img src="docs/ios-redesign/v12/contacts.png" width="30%" alt="Contacts and quotas">
+  <img src="docs/ios-redesign/0.9.18/contacts.png" width="30%" alt="Contacts and quotas">
   &nbsp;
-  <img src="docs/ios-redesign/v12/chat-dark.png" width="30%" alt="Group chat in dark mode">
+  <img src="docs/ios-redesign/0.9.18/chat-dark.png" width="30%" alt="Group chat in dark mode">
 </p>
 
 <details>
 <summary>iPhone 17 recordings and more screenshots</summary>
 
 <p align="center">
-  <img src="docs/ios-redesign/v12/group-search.gif" width="40%" alt="Search and locate a message">
+  <img src="docs/ios-redesign/0.9.18/chat-swipe-details.gif" width="40%" alt="Swipe left to open chat details and swipe right to return">
   &nbsp;
-  <img src="docs/ios-redesign/v12/contact-grouping.gif" width="40%" alt="Move selected accounts to a group">
+  <img src="docs/ios-redesign/0.9.18/contacts-grouping.gif" width="40%" alt="Move selected accounts to a group">
 </p>
 <p align="center">
-  <img src="docs/ios-redesign/v12/group-chat.png" width="23%" alt="Group chat">
-  <img src="docs/ios-redesign/v12/group-info.png" width="23%" alt="Group details">
-  <img src="docs/ios-redesign/v12/search.png" width="23%" alt="Search results">
-  <img src="docs/ios-redesign/v12/selection-dark.png" width="23%" alt="Multiple selection">
+  <img src="docs/ios-redesign/0.9.18/group-chat.png" width="23%" alt="Group chat">
+  <img src="docs/ios-redesign/0.9.18/group-info.png" width="23%" alt="Group details">
+  <img src="docs/ios-redesign/0.9.18/search.png" width="23%" alt="Search results">
+  <img src="docs/ios-redesign/0.9.18/selection-dark.png" width="23%" alt="Multiple selection">
 </p>
-<sub>iOS v12 · iPhone 17 simulator, iOS 26.3. Recordings are trimmed and sped up.</sub>
+<sub>iOS 0.9.18 r5 · Real iPhone 17 simulator recording on iOS 26.3 using fictional accounts and sample conversations. The grouping demo briefly shows an offline demo-account notice. Recordings are trimmed and sped up.</sub>
+<p align="center">
+  <img src="docs/ios-redesign/0.9.18/messages-dark.png" width="23%" alt="Dark messages">
+  <img src="docs/ios-redesign/0.9.18/details-dark.png" width="23%" alt="Dark group details">
+  <img src="docs/ios-redesign/0.9.18/groups.png" width="23%" alt="Bulk group management">
+  <img src="docs/ios-redesign/0.9.18/move.png" width="23%" alt="Move to group sheet">
+</p>
 </details>
 
 ## Before installing
 
 - **Windows**　[Download the x64 installer](https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.15-redesign.2/account-manager-windows-t3-x64-setup.exe) for Windows 10 or 11. This unsigned community build uses the same installation and data directories as the upstream app. Back up your data first. Keep the upstream version if you need Pro features.
 - **macOS**: Apple Silicon, macOS 13 or later. Extract the ZIP and open 叠号 T3. The app uses a separate data directory and does not automatically import accounts from the upstream app. Ad hoc signed, not notarized by Apple.
-- **iOS**: iOS 16 or later. Sign the IPA yourself. It shares the upstream bundle ID, so back up your data before replacing an existing installation.
+- **iOS**　[Download the unsigned 0.9.18 IPA](https://github.com/sabercomo/multi-agent-account-manager/releases/download/ios-v0.9.18-redesign.1/account-manager-ios-unsigned.ipa) for iOS 16 or later. Self-sign the IPA. It shares the upstream bundle ID, so back up your data before replacing an existing installation.
 
 This is an independent fork of [ldjx7/multi-agent-account-manager](https://github.com/ldjx7/multi-agent-account-manager), not an official upstream release. Licensed under [Apache-2.0](LICENSE). See [Releases](https://github.com/sabercomo/multi-agent-account-manager/releases) for source commits and SHA-256 checksums.
 

@@ -2,7 +2,7 @@
 
 把 Muse、Dot、Cue 等平台的账号放进一本通讯录。可以单独聊，也可以拉进同一个群，让不同的 AI 一起做事。
 
-**[下载 Windows、macOS 和 iOS 版](https://github.com/sabercomo/multi-agent-account-manager/releases)**　·　[桌面源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui)　·　[iOS 源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-ui)　·　[上游项目](https://github.com/ldjx7/multi-agent-account-manager)
+**[下载 Windows、macOS 和 iOS 版](https://github.com/sabercomo/multi-agent-account-manager/releases)**　·　[桌面源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/desktop-t3-hallmark-ui)　·　[iOS 源码](https://github.com/sabercomo/multi-agent-account-manager/tree/feat/ios-orca-v9-0917-merge)　·　[上游项目](https://github.com/ldjx7/multi-agent-account-manager)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/desktop-t3/desktop-dark.png">
@@ -30,40 +30,48 @@
 
 <sub>Windows 10 上的 T3 前端截图，使用示例账号与对话。 <a href="docs/desktop-t3/windows-light.png">浅色大图</a> · <a href="docs/desktop-t3/windows-dark.png">深色大图</a> · <a href="docs/desktop-t3/windows-platforms.png">添加账号</a></sub>
 
-## iOS · 消息、联系人和群聊
+## iOS 0.9.18 · 消息、联系人和群聊
 
-在「消息」里筛选未读，在「联系人」里多选账号、调整分组。想找一条群消息时，可以按成员或正文搜索，点结果回到原文。
+在「消息」里筛选未读，在「联系人」里多选账号、调整分组。聊天内左滑打开右侧详情，左边缘右滑返回；群消息可以按成员或正文搜索。
+
+**[下载 iOS 0.9.18 IPA](https://github.com/sabercomo/multi-agent-account-manager/releases/download/ios-v0.9.18-redesign.1/account-manager-ios-unsigned.ipa)** · [更新说明与 SHA-256](https://github.com/sabercomo/multi-agent-account-manager/releases/tag/ios-v0.9.18-redesign.1)
 
 <p align="center">
-  <img src="docs/ios-redesign/v12/messages.png" width="30%" alt="iPhone 17 消息列表">
+  <img src="docs/ios-redesign/0.9.18/messages.png" width="30%" alt="iPhone 17 消息列表">
   &nbsp;
-  <img src="docs/ios-redesign/v12/contacts.png" width="30%" alt="iPhone 17 联系人和额度">
+  <img src="docs/ios-redesign/0.9.18/contacts.png" width="30%" alt="iPhone 17 联系人和额度">
   &nbsp;
-  <img src="docs/ios-redesign/v12/chat-dark.png" width="30%" alt="iPhone 17 深色群聊">
+  <img src="docs/ios-redesign/0.9.18/chat-dark.png" width="30%" alt="iPhone 17 深色群聊">
 </p>
 
 <details>
 <summary>查看 iPhone 17 操作动图和更多截图</summary>
 
 <p align="center">
-  <img src="docs/ios-redesign/v12/group-search.gif" width="40%" alt="查找聊天记录并定位原消息">
+  <img src="docs/ios-redesign/0.9.18/chat-swipe-details.gif" width="40%" alt="聊天页左滑打开详情、右滑返回">
   &nbsp;
-  <img src="docs/ios-redesign/v12/contact-grouping.gif" width="40%" alt="多选账号并移至分组">
+  <img src="docs/ios-redesign/0.9.18/contacts-grouping.gif" width="40%" alt="多选账号并移至分组">
 </p>
 <p align="center">
-  <img src="docs/ios-redesign/v12/group-chat.png" width="23%" alt="多模型群聊">
-  <img src="docs/ios-redesign/v12/group-info.png" width="23%" alt="群聊信息">
-  <img src="docs/ios-redesign/v12/search.png" width="23%" alt="查找聊天记录">
-  <img src="docs/ios-redesign/v12/selection-dark.png" width="23%" alt="联系人多选">
+  <img src="docs/ios-redesign/0.9.18/group-chat.png" width="23%" alt="多模型群聊">
+  <img src="docs/ios-redesign/0.9.18/group-info.png" width="23%" alt="群聊信息">
+  <img src="docs/ios-redesign/0.9.18/search.png" width="23%" alt="查找聊天记录">
+  <img src="docs/ios-redesign/0.9.18/selection-dark.png" width="23%" alt="联系人多选">
 </p>
-<sub>iOS v12 · iPhone 17 标准版，iOS 26.3 模拟器。动图已剪辑并加速。</sub>
+<sub>iOS 0.9.18 r5 · iPhone 17，iOS 26.3 模拟器实录，使用虚拟账号与示例对话。分组演示的短暂登录提示来自离线示例账号。动图已剪辑并加速。</sub>
+<p align="center">
+  <img src="docs/ios-redesign/0.9.18/messages-dark.png" width="23%" alt="深色消息列表">
+  <img src="docs/ios-redesign/0.9.18/details-dark.png" width="23%" alt="深色群聊详情">
+  <img src="docs/ios-redesign/0.9.18/groups.png" width="23%" alt="批量分组管理">
+  <img src="docs/ios-redesign/0.9.18/move.png" width="23%" alt="移至分组半屏弹层">
+</p>
 </details>
 
 ## 下载前请看
 
 - **Windows**　[下载 x64 安装包](https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.15-redesign.2/account-manager-windows-t3-x64-setup.exe)（Windows 10 / 11，未签名）。此社区版沿用原版的安装位置和数据目录，覆盖安装前请先备份。需要官方 Pro 功能的用户请保留原版。
 - **macOS**：Apple Silicon，macOS 13 起。解压 ZIP 后使用「叠号 T3」。使用独立数据目录，不会自动导入官方版的账号。仅本地签名，未经 Apple 公证。
-- **iOS**：iOS 16 起。IPA 需自行签名，与上游使用相同的 Bundle ID，覆盖安装前请先备份。
+- **iOS**　[下载 0.9.18 未签名 IPA](https://github.com/sabercomo/multi-agent-account-manager/releases/download/ios-v0.9.18-redesign.1/account-manager-ios-unsigned.ipa)（iOS 16 起）。与上游使用相同的 Bundle ID，覆盖安装前请先备份。
 
 这是基于 [ldjx7/multi-agent-account-manager](https://github.com/ldjx7/multi-agent-account-manager) 的独立改版，并非上游官方发行版。采用 [Apache-2.0](LICENSE) 许可。各端构建来源与 SHA-256 请查看 [Releases](https://github.com/sabercomo/multi-agent-account-manager/releases)。
 
