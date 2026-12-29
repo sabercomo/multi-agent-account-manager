@@ -20339,7 +20339,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       <div class="ext-agent-main">
                         <div class="ext-agent-title">
                           <span>${escapeHtml(cp.name)}</span>
-                          <span class="group-provider-tag maam-cp-badge">${escapeHtml(cp.shortName)}</span>
+                          <span class="group-provider-tag maam-cp-badge has-custom-bg" data-provider-bg="${escapeHtml(customProviderBadgeColor(cp.id))}">${escapeHtml(cp.shortName)}</span>
                         </div>
                         <div class="ext-agent-sub">${escapeHtml(cp.entryUrl)}</div>
                       </div>

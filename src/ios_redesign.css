@@ -2290,7 +2290,8 @@
 :root[data-platform="ios"][data-reduce-motion="true"] .ios-btn-secondary,
 :root[data-platform="ios"][data-reduce-motion="true"] .ios-switch::after,
 :root[data-platform="ios"][data-reduce-motion="true"] .ios-drag-floating,
-:root[data-platform="ios"][data-reduce-motion="true"] .ios-drag-floating.is-settling {
+:root[data-platform="ios"][data-reduce-motion="true"] .ios-drag-floating.is-settling,
+:root[data-platform="ios"][data-reduce-motion="true"] .ios-as-backdrop.ios-as-shake .ios-action-stack {
   animation: none !important;
   transition: opacity 140ms ease-out !important;
 }
@@ -2329,7 +2330,8 @@
   :root[data-platform="ios"] .ios-chip,
   :root[data-platform="ios"] .ios-btn-primary,
   :root[data-platform="ios"] .ios-btn-secondary,
-  :root[data-platform="ios"] .ios-switch::after {
+  :root[data-platform="ios"] .ios-switch::after,
+  :root[data-platform="ios"] .ios-as-backdrop.ios-as-shake .ios-action-stack {
     animation: none !important;
     transition: opacity 140ms ease-out !important;
   }
