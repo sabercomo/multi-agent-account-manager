@@ -134,18 +134,15 @@ jobs:
           touch "$dmg_stage/.metadata_never_index"
 
           dmg_out="$dmg_dir/account-manager-macos-universal.dmg"
-          stage_mb=$(du -sm "$dmg_stage" | awk '{print $1}')
-          size_mb=$((stage_mb * 2 + 128))
           ok=0
           for attempt in 1 2 3 4 5; do
-            if hdiutil create -volname "叠号" -srcfolder "$dmg_stage" -size "${size_mb}m" -fs HFS+ -ov -format UDZO "$dmg_out"; then
+            if hdiutil create -volname "叠号" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_out"; then
               ok=1
               break
             fi
             echo "hdiutil create failed on attempt $attempt, retrying..." >&2
             sleep 5
           done
-          rm -rf "$dmg_stage"
           if [ "$ok" -ne 1 ]; then
             echo "Failed to create macOS DMG after 5 attempts" >&2
             exit 1
@@ -218,14 +215,13 @@ jobs:
           dmg_out="$dmg_dir/account-manager-community-macos-universal.dmg"
           ok=0
           for attempt in 1 2 3 4 5; do
-            if hdiutil create -volname "叠号社区版" -srcfolder "$dmg_stage" -size "${size_mb}m" -fs HFS+ -ov -format UDZO "$dmg_out"; then
+            if hdiutil create -volname "叠号社区版" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_out"; then
               ok=1
               break
             fi
             echo "hdiutil create failed on attempt $attempt, retrying..." >&2
             sleep 5
           done
-          rm -rf "$dmg_stage"
           if [ "$ok" -ne 1 ]; then
             echo "Failed to create macOS Community DMG after 5 attempts" >&2
             exit 1
@@ -493,7 +489,6 @@ jobs:
 
   android-community:
     name: Android (Community)
-    needs: [android]
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     env:
@@ -782,9 +777,9 @@ jobs:
           path: src-tauri/target/ios/account-manager-ios-unsigned.ipa
           if-no-files-found: error
 
-  publish-pro:
-    name: Publish Official Release
-    needs: [desktop, android, ios]
+  publish:
+    name: Publish Release
+    needs: [desktop, desktop-community, android, android-community, ios]
     if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.android_variant == 'release')
     runs-on: ubuntu-24.04
     permissions:
