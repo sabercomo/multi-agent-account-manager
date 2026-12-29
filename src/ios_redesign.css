@@ -6666,7 +6666,7 @@
 }
 
 :root[data-platform="ios"] .ios-gk-textarea.code {
-  font-family: ui-monospace, "SF Mono", Menlo, "PingFang SC", "Hiragino Sans GB", monospace;
+  font-family: Menlo, "PingFang SC", "Hiragino Sans GB", monospace;
   font-size: 13px;
   min-height: 164px;
 }
@@ -6852,14 +6852,15 @@
   right: 0;
   bottom: 0;
   z-index: 12;
-  padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   background: var(--ios-nav-glass);
   backdrop-filter: saturate(160%) blur(22px);
   -webkit-backdrop-filter: saturate(160%) blur(22px);
   border-top: 0.5px solid var(--ios-separator);
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 6px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
@@ -6871,6 +6872,8 @@
 
 :root[data-platform="ios"] .ios-note-bottom-bar .ios-pill-btn {
   min-height: 40px;
+  padding: 0 10px;
+  font-size: 13px;
   flex: 0 0 auto;
 }
 
