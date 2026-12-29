@@ -3019,7 +3019,10 @@
   position: fixed;
   z-index: 9999;
   margin: 0;
+  box-sizing: border-box;
   border-radius: 0;
+  color: var(--ios-label-primary);
+  font-family: var(--ios-font-sans);
   background: var(--ios-bg-elevated) !important;
   box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   scale: 1;
@@ -4159,6 +4162,8 @@
   font-size: calc(14.5px * min(var(--ios-font-scale), 1.12));
 }
 
+:root[data-platform="ios"] .ios-contact-acc-row .ios-row-title,
+:root[data-platform="ios"] .ios-contact-group-row .ios-row-title,
 :root[data-platform="ios"] .ios-contact-acc-row .ios-row-sub {
   white-space: nowrap;
   overflow: hidden;

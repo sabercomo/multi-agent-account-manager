@@ -88,7 +88,7 @@ export function iosInboxNav(tab:"contacts"|"messages",keys:string[],n:number|nul
   return `<div class="im-nav">
     <button id="${id}" type="button" ${!keys.length?"disabled":""}>${tHtml("多选")}</button>
     <strong>${accounts?tHtml("联系人"):tHtml("消息")}</strong>
-    <div>${accounts ? `<button data-open-account-groups="all" aria-label="${tHtml("管理分组")}" type="button"><img class="im-folder-icon" src="/icons/jelly/JellyFolder.svg" alt="" draggable="false"></button>` :
+    <div>${accounts ? `<button data-open-account-groups="all" aria-label="${tHtml("管理分组")}" type="button">${icon.folder}</button>` :
       `<button id="ios-msg-filter-btn" class="${filtered?"active":""}" aria-label="${tHtml("筛选会话")}" type="button">${icon.filter}</button>`}
       <button id="${accounts?"ios-contacts-add-btn":"mobile-quick-menu-btn"}" class="im-add" aria-label="${accounts?tHtml("添加账号"):tHtml("快捷菜单")}" type="button">${icon.plus}</button>
     </div></div>`;

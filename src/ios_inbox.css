@@ -60,8 +60,7 @@
 .im-nav:not(.picking)>button,.im-nav svg {border-radius:30px;box-shadow:var(--im-soft);background:var(--ios-bg-elevated)}
 .im-nav:not(.picking)>button {position:relative;padding:0 11px;min-height:39px;margin-left:2px;font-size:calc(16px * var(--im-scale))}
 .im-nav:not(.picking)>button::after {content:"";position:absolute;inset:-3px 0}
-.im-nav svg {width:39px;height:39px;padding:8px;stroke-width:1.85}
-.im-nav .im-folder-icon {width:39px;height:39px;padding:8px;box-sizing:border-box;border-radius:30px;background:var(--ios-bg-elevated);box-shadow:var(--im-soft);object-fit:contain}
+.im-nav svg {width:39px;height:39px;padding:7.5px;stroke-width:1.85;overflow:visible}
 .im-nav .im-add svg {padding:5px;background:var(--ios-tint);color:#fff}
 .im-nav .active svg {background:var(--ios-tint-soft);color:var(--im-accent)}
 .im-nav.picking {border-bottom:.5px solid var(--im-hair);color:var(--im-accent);font-size:calc(17px * min(var(--im-scale),1.1))}
@@ -120,8 +119,10 @@
 .im-swipe-pin {background:var(--ios-tint)}
 .im-swipe-pin.is-unpin {background:#8e8e93}
 :root[data-platform="ios"][data-theme="dark"] .im-swipe-pin.is-unpin {background:#636366}
-.im-entry .mob-drag-handle {position:static;flex:none;width:38px;min-height:44px;height:48px;margin:0 4px 0 -6px;padding:0;color:var(--ios-label-tertiary);opacity:.72;touch-action:none;display:inline-flex;align-items:center;justify-content:center}
+.im-entry .mob-drag-handle,
+.ios-chat-drag-floating .mob-drag-handle {position:static;flex:none;width:38px;min-height:44px;height:48px;margin:0 4px 0 -6px;padding:0;color:var(--ios-label-tertiary);opacity:.72;touch-action:none;display:inline-flex;align-items:center;justify-content:center}
 .im-entry .mob-drag-handle:active {opacity:1;color:var(--ios-label-secondary)}
+.ios-chat-drag-floating {--face:52px;--leading:80px;display:flex;align-items:center;box-sizing:border-box;color:var(--ios-label-primary);font-family:var(--ios-font-sans);overflow:hidden}
 .im-entry+.im-entry::before,.im-item+.im-item::before {content:"";height:.5px;position:absolute;left:var(--leading);top:0;right:0;background:var(--im-hair);z-index:2;pointer-events:none}
 .im-entry.is-placeholder+.im-entry::before,.im-entry.is-placeholder::before {opacity:0}
 .im-item:active {background:var(--ios-bg-fill-tertiary)}
@@ -130,7 +131,7 @@
 [aria-pressed=true]>.im-check{background:var(--ios-tint);border-color:var(--ios-tint);color:white;animation:iosCheckPop 180ms var(--ios-ease-out,cubic-bezier(0.23,1,0.32,1))}
 .im-check svg {width:16px;height:16px}
 .im-body {display:flex;flex:1;min-width:0;flex-direction:column;gap:4px;font-size:calc(14px * var(--im-scale));color:var(--im-muted);line-height:1.35}
-.im-body strong {font-size:calc(17px * var(--im-scale));font-weight:600;letter-spacing:-.015em;color:var(--ios-label-primary);overflow-wrap:anywhere}
+.im-body strong {font-size:calc(17px * var(--im-scale));font-weight:600;letter-spacing:-.015em;color:var(--ios-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .im-line {gap:6px}
 .im-line strong,.im-line>span,.im-body>span:not(.im-line,.im-snippet){min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .im-line>span {font-size:calc(15px * var(--im-scale))}
@@ -174,6 +175,7 @@
 @media(max-width:365px) {
   .im-item {padding-inline:10px;gap:8px}
   .im-scroll {--face:40px;--leading:58px}
+  .ios-chat-drag-floating {--face:40px;--leading:58px}
   .im-scroll.picking {--leading:89px}
   .im-nav.picking {font-size:16px}
   .im-tools {margin-inline:10px;padding-inline:5px}
