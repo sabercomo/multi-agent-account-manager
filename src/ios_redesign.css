@@ -6149,9 +6149,14 @@
   box-sizing: border-box;
 }
 
-.fatal-boot-card {
+.fatal-boot-card,
+.fatal-boot-card button,
+.fatal-boot-card pre {
   box-sizing: border-box;
-  font-family: "PingFang SC", "Hiragino Sans GB", "SF Pro Text", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "PingFang SC", "Hiragino Sans GB", "SF Pro Text", -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
+
+.fatal-boot-card {
   max-width: 520px;
   width: 100%;
   background: var(--wx-panel-bg, #fff);
@@ -6159,6 +6164,7 @@
   border-radius: 14px;
   padding: 20px 18px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
 }
 
 .fatal-boot-title {
@@ -6200,6 +6206,12 @@
   min-width: 0;
   max-width: 100%;
   justify-content: center;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Semantic utility classes replacing residual inline style= attributes (CSP-safe P2-4) */
