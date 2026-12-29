@@ -1990,6 +1990,28 @@ function blurIosEditor(): void {
   if (ae instanceof HTMLTextAreaElement || ae instanceof HTMLInputElement) ae.blur();
 }
 
+function hasSwipeLeftPushConflict(target: EventTarget | null, boundary: HTMLElement): boolean {
+  let cur: Element | null =
+    target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  while (cur && cur !== boundary) {
+    if (
+      cur.matches(
+        'button, a, input, textarea, select, [contenteditable="true"], .im-room, .group-composer, .chat-composer-shell, .ios-composer, .chat-tray-panel, [data-no-edge-swipe], [data-no-swipe-details], .orca-drag-handle, .mob-drag-handle'
+      )
+    ) {
+      return true;
+    }
+    if (cur instanceof HTMLElement && cur.scrollWidth > cur.clientWidth + 4) {
+      const ox = window.getComputedStyle(cur).overflowX;
+      if (ox === "auto" || ox === "scroll") {
+        return true;
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
 export function attachIosEdgeSwipeBack(opts: {
   pageEl: HTMLElement | null;
   backdropEl?: HTMLElement | null;
@@ -1998,11 +2020,20 @@ export function attachIosEdgeSwipeBack(opts: {
   canSwipe?: () => boolean;
   onBeforePop?: () => boolean;
   onCommitPop: () => void;
+  swipeLeftPush?: {
+    canPush?: () => boolean;
+    createPreview: () => {
+      pageEl: HTMLElement;
+      backdropEl: HTMLElement | null;
+      cleanup: () => void;
+    } | null;
+    onCommitPush: () => void;
+  };
 }): void {
   activeEdgeSwipeCleanup?.();
   activeEdgeSwipeCleanup = null;
   activePopTarget = null;
-  const { pageEl, canSwipe = () => true, onBeforePop = () => true } = opts;
+  const { pageEl, canSwipe = () => true, onBeforePop = () => true, swipeLeftPush } = opts;
   if (!pageEl) return;
   const backdropEl = opts.backdropEl ?? findIosBackdropForPage(pageEl);
   const underPageEl = opts.underPageEl ?? findIosUnderPage(pageEl);
@@ -2013,6 +2044,9 @@ export function attachIosEdgeSwipeBack(opts: {
   let width = 1, base = 0, lockOffsetX = 0, current = 0, peak = 0;
   let tracking = false, committed = false, crossed = false;
   let reduced = false;
+  let gestureMode: "pop" | "push" = "pop";
+  let pushPreview: { pageEl: HTMLElement; backdropEl: HTMLElement | null; cleanup: () => void } | null = null;
+
   const apply = (x: number) => {
     current = Math.max(0, Math.min(width, x));
     const p = current / width;
@@ -2024,12 +2058,34 @@ export function attachIosEdgeSwipeBack(opts: {
     if (backdropEl) backdropEl.style.opacity = String(1 - p);
     if (popsToRoot) sendIosNativeTabPopProgress(p);
   };
+  const applyPush = (px: number) => {
+    current = Math.max(0, Math.min(width, px));
+    const p = current / width;
+    if (!pushPreview) return;
+    if (reduced) {
+      pushPreview.pageEl.style.opacity = String(p);
+    } else {
+      pushPreview.pageEl.style.transform = `translate3d(${(1 - p) * width}px, 0, 0)`;
+      pageEl.style.transform = `translate3d(${-28 * p}%, 0, 0)`;
+    }
+    if (pushPreview.backdropEl) pushPreview.backdropEl.style.opacity = String(p);
+  };
   const reset = () => {
     releaseIosAnimReason("edge-swipe");
-    pageEl.classList.remove("is-swiping");
+    releaseIosAnimReason("edge-swipe-push");
+    pageEl.classList.remove("is-swiping", "is-swiping-under");
     underPageEl?.classList.remove("is-swiping-under");
     if (underPageEl) underPageEl.style.transform = "";
-    if (committed) return;
+    if (pushPreview) {
+      const pv = pushPreview;
+      pushPreview = null;
+      pv.pageEl.classList.remove("is-swiping");
+      pv.cleanup();
+    }
+    if (committed) {
+      if (gestureMode === "push") pageEl.style.transform = "";
+      return;
+    }
     pageEl.style.transform = "";
     pageEl.style.opacity = "";
     if (backdropEl) backdropEl.style.opacity = "";
@@ -2037,17 +2093,55 @@ export function attachIosEdgeSwipeBack(opts: {
   };
   const unbind = bindIosPan(pageEl, {
     start(target, x) {
-      if (!canSwipe() || committed || popAnimationRunning) return false;
+      if (committed || popAnimationRunning) return false;
       const rect = pageEl.getBoundingClientRect();
       const local = x - rect.left;
-      if (local > Math.min(44, Math.max(32, rect.width * 0.11)) || hasHorizontalScrollConflict(target, pageEl, local)) return false;
+      const edgeWidth = Math.min(44, Math.max(32, rect.width * 0.11));
+      if (local <= edgeWidth) {
+        if (!canSwipe() || hasHorizontalScrollConflict(target, pageEl, local)) return false;
+        gestureMode = "pop";
+      } else if (
+        swipeLeftPush &&
+        (swipeLeftPush.canPush?.() ?? true) &&
+        !hasSwipeLeftPushConflict(target, pageEl)
+      ) {
+        gestureMode = "push";
+      } else {
+        return false;
+      }
       width = Math.max(1, rect.width);
       reduced = isIosReduceMotion();
       tracking = crossed = false;
       lockOffsetX = 0;
+      current = 0;
+      peak = 0;
       return true;
     },
     move(dx, dy) {
+      if (gestureMode === "push") {
+        if (!tracking) {
+          if (dx > 5 || (Math.abs(dy) >= 10 && -dx < Math.abs(dy) * 1.6)) return "reject";
+          if (dx > -14 || -dx < Math.abs(dy) * 1.6) return "wait";
+          if (!(swipeLeftPush?.canPush?.() ?? true)) return "reject";
+          const created = swipeLeftPush?.createPreview() ?? null;
+          if (!created) return "reject";
+          pushPreview = created;
+          tracking = true;
+          lockOffsetX = -dx;
+          base = 0;
+          peak = 0;
+          acquireIosAnimReason("edge-swipe-push");
+          pushPreview.pageEl.classList.add("is-swiping");
+          pageEl.classList.add("is-swiping-under");
+        }
+        applyPush(base + (-dx - lockOffsetX));
+        peak = Math.max(peak, current);
+        if (!crossed && current >= width * 0.36) {
+          crossed = true;
+          triggerIosHaptic("selection");
+        } else if (current < width * 0.28) crossed = false;
+        return "drag";
+      }
       if (!tracking) {
         if (dx < -5 || (Math.abs(dy) >= 10 && dx < Math.abs(dy) * 1.6)) return "reject";
         if (dx < 14 || dx < Math.abs(dy) * 1.6) return "wait";
@@ -2071,6 +2165,65 @@ export function attachIosEdgeSwipeBack(opts: {
     },
     end(cancelled, vx) {
       tracking = false;
+      if (gestureMode === "push") {
+        const flick = current >= 48 && vx < -380 && current + projectMomentum(-vx) > width * 0.44;
+        committed =
+          !cancelled &&
+          vx <= 120 &&
+          peak - current < 12 &&
+          (current >= width * 0.36 || flick) &&
+          (swipeLeftPush?.canPush?.() ?? true);
+        if (committed) blurIosEditor();
+        const complete = () => {
+          spring = null;
+          if (committed) {
+            suppressNextPushAnim = true;
+            // Remove preview after synchronous commit render so there is no 1-frame flash.
+            const pv = pushPreview;
+            pushPreview = null;
+            releaseIosAnimReason("edge-swipe-push");
+            pageEl.classList.remove("is-swiping-under");
+            pageEl.style.transform = "";
+            swipeLeftPush?.onCommitPush();
+            pv?.cleanup();
+          } else {
+            reset();
+          }
+          flushDeferredIosRender();
+        };
+        const to = committed ? width : 0;
+        if (reduced && pushPreview) {
+          const startOp = Math.max(0, Math.min(1, current / width));
+          const endOp = committed ? 1 : 0;
+          if (typeof pushPreview.pageEl.animate === "function") {
+            const anim = pushPreview.pageEl.animate([{ opacity: startOp }, { opacity: endOp }], {
+              duration: 120,
+              easing: "ease-out",
+              fill: "forwards",
+            });
+            pushPreview.backdropEl?.animate([{ opacity: startOp }, { opacity: endOp }], {
+              duration: 120,
+              easing: "ease-out",
+              fill: "forwards",
+            });
+            anim.finished.then(complete, complete);
+            return;
+          }
+          applyPush(to);
+          complete();
+          return;
+        }
+        spring = animateSpring({
+          from: current,
+          to,
+          velocity: committed ? -vx : Math.max(0, -vx),
+          dampingRatio: committed ? 1 : 0.92,
+          response: 0.19,
+          onUpdate: applyPush,
+          onComplete: complete,
+        });
+        return;
+      }
       const flick = current >= 48 && vx > 380 && current + projectMomentum(vx) > width * 0.44;
       committed = !cancelled && vx >= -120 && peak - current < 12 &&
         (current >= width * 0.38 || flick) && canSwipe() && onBeforePop();

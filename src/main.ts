@@ -27309,6 +27309,185 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
   `;
 }
 
+function buildIosChatSettingsBaseHtml(
+  snap: ManagerSnapshot,
+  target: { mode: "direct" | "group"; key: string },
+  isEng: boolean
+) {
+  const csGrp =
+    target.mode === "group"
+      ? snap.groupChats.find((g) => g.id === target.key)
+      : undefined;
+  const isDirectMode = target.mode === "direct";
+  const [csPid, csUuid] = isDirectMode ? target.key.split(":") : ["", ""];
+  const csExt =
+    isDirectMode && (csPid === "api" || csPid === "cli")
+      ? findDirectExternalAgentById(snap, csUuid)
+      : undefined;
+  const csAcc =
+    isDirectMode && !csExt
+      ? snap.accounts.find((a) => a.providerId === csPid && a.uuid === csUuid)
+      : undefined;
+  const csProv = csAcc
+    ? snap.providers.find((p) => p.id === csAcc.providerId)
+    : undefined;
+  const csDirectRec = isDirectMode
+    ? (snap.cueDirectChats ?? []).find(
+        (c) => (c.providerId ?? "cue") === csPid && c.accountUuid === csUuid
+      )
+    : undefined;
+  const csArchivedTopics = csDirectRec?.archivedTopics ?? [];
+  const csMsgs = csDirectRec?.messages ?? [];
+  const csRemote = csExt ? getRemoteHostStatus(snap, csExt) : null;
+  const csIsCue = csPid === "cue";
+  const csIsDot = csPid === "dot";
+  const csIsGemini = csPid === "gemini";
+  const csIsXiaodou = csPid === "xiaodou";
+  const csIsPureNative = csIsCue || csIsDot || csIsGemini || csIsXiaodou;
+  const csCanSwitchWebView = Boolean(
+    csAcc && (!csIsPureNative || (csIsXiaodou && !isMobilePlatform(snap.platform)))
+  );
+  const directMeta: IosDirectChatSettingsMeta | undefined = isDirectMode
+    ? {
+        displayName: csExt
+          ? csExt.name
+          : csAcc
+            ? localizeAccountAlias(csAcc.alias)
+            : csPid,
+        providerLabel: csExt
+          ? csExt.id === getLocalBrainChannelId(snap)
+            ? t("内置大脑")
+            : csExt.kind === "openai_api"
+              ? "OpenAI API"
+              : t("本地 CLI")
+          : csProv
+            ? localizeProviderShortName(csProv)
+            : csPid,
+        avatarHtml: csExt
+          ? renderMemberAvatarNode(snap, undefined, csExt.name, "mini", csExt.kind, csExt.avatarUrl)
+          : csAcc && csProv
+            ? renderMemberAvatarNode(snap, csAcc, localizeAccountAlias(csAcc.alias), "mini", undefined)
+            : "",
+        isExternal: Boolean(csExt),
+        isLocalBrain: Boolean(csExt && csExt.id === getLocalBrainChannelId(snap)),
+        isRemoteHost: Boolean(csRemote?.isRemote),
+        canSwitchWebView: csCanSwitchWebView,
+        isCue: csIsCue,
+        isDot: csIsDot,
+        isGemini: csIsGemini,
+        isXiaodou: csIsXiaodou,
+        supportsLogout: csIsCue || csIsXiaodou || csIsDot || csIsGemini,
+        archivedTopicsCount: csArchivedTopics.length,
+        hasMessages: csMsgs.length > 0,
+        canNewTopic: csMsgs.length > 0 || Boolean(csDirectRec?.threadUrl),
+        isAuthenticated: csAcc ? csAcc.authState === "authenticated" : true,
+        statusText: csExt
+          ? csRemote?.isRemote
+            ? csRemote.online
+              ? t("在线")
+              : t("离线")
+            : t("协议直连")
+          : csAcc?.authState === "authenticated"
+            ? t("已登录")
+            : t("未登录"),
+        busy: cueStageBusy,
+      }
+    : undefined;
+  const settingsPageHtml = renderIosChatSettingsPage({
+    state: snap,
+    mode: target.mode,
+    key: target.key,
+    pinned: desktopPinnedIds.has(
+      target.mode === "group" ? `group:${target.key}` : `acc:${target.key}`
+    ),
+    english: isEng,
+    canPinRound: csGrp ? Boolean(getLatestRoundCompletedReplies(snap, csGrp)) : false,
+    sharedFilesCount: csGrp ? collectGroupSharedFiles(csGrp, snap).length : 0,
+    knowledgeCount: csGrp
+      ? (csGrp.sharedContext?.trim() ? 1 : 0) +
+        (csGrp.sharedSkills ?? []).filter((s) => s.enabled).length
+      : 0,
+    memberAvatarGridHtml: csGrp ? iosTeam(snap, csGrp, true) : "",
+    directMeta,
+    confirmAction:
+      iosHistoryQuery !== null || iosDirectTopicsOpen
+        ? null
+        : iosChatSettingsConfirmAction,
+  });
+  return {
+    settingsPageHtml,
+    csGrp,
+    isDirectMode,
+    csPid,
+    csUuid,
+    csDirectRec,
+    csArchivedTopics,
+    csMsgs,
+  };
+}
+
+function makeIosChatSwipeLeftPush(
+  root: HTMLElement,
+  snap: ManagerSnapshot,
+  chatEl: HTMLElement | null,
+  fallbackMode: "direct" | "group"
+) {
+  const resolveTarget = (): { mode: "direct" | "group"; key: string } | null => {
+    const btn = chatEl?.querySelector<HTMLElement>("[data-ios-open-chat-settings]");
+    const key = btn?.dataset.iosCsKey?.trim();
+    if (!key) return null;
+    const mode = btn?.dataset.iosOpenChatSettings === "group" ? "group" : btn?.dataset.iosOpenChatSettings === "direct" ? "direct" : fallbackMode;
+    return { mode, key };
+  };
+  return {
+    canPush: () =>
+      Boolean(
+        chatEl &&
+          !iosChatSettingsOpen &&
+          !iosGroupCollabSheetOpen &&
+          !iosChatTrayOpen &&
+          resolveTarget()
+      ),
+    createPreview: () => {
+      const target = resolveTarget();
+      const host = root.querySelector<HTMLElement>(".wx-mobile");
+      if (!target || !host || host.querySelector('[data-ios-swipe-preview="1"]')) return null;
+      const tpl = document.createElement("template");
+      tpl.innerHTML = buildIosChatSettingsBaseHtml(snap, target, getLanguage() === "en").settingsPageHtml.trim();
+      const nodes = Array.from(tpl.content.children).filter(
+        (n): n is HTMLElement => n instanceof HTMLElement
+      );
+      const previewPage = nodes.find((n) => n.id === "ios-chat-settings-page");
+      const previewBackdrop = nodes.find((n) => n.classList.contains("ios-pushed-backdrop")) ?? null;
+      if (!previewPage) return null;
+      previewPage.dataset.iosSwipePreview = "1";
+      previewPage.style.pointerEvents = "none";
+      previewPage.style.transform = "translate3d(100%, 0, 0)";
+      if (previewBackdrop) {
+        previewBackdrop.dataset.iosSwipePreview = "1";
+        previewBackdrop.style.opacity = "0";
+      }
+      for (const n of nodes) host.appendChild(n);
+      return {
+        pageEl: previewPage,
+        backdropEl: previewBackdrop,
+        cleanup: () => {
+          for (const n of nodes) n.remove();
+        },
+      };
+    },
+    onCommitPush: () => {
+      const target = resolveTarget();
+      if (!target) return;
+      iosChatTrayOpen = false;
+      iosHistoryQuery = null;
+      iosDirectTopicsOpen = false;
+      iosChatSettingsOpen = target;
+      render();
+    },
+  };
+}
+
 function render(): void {
   const root = document.querySelector<HTMLElement>("#app");
   if (!root || !snapshot) return;
@@ -27607,108 +27786,16 @@ function render(): void {
     const iosChatSettingsHtml =
       onIosRoot && iosChatSettingsOpen && (modal.kind === "none" || modal.kind === "cue-auth" || modal.kind === "group" || modal.kind === "rename")
         ? (() => {
-            const csGrp =
-              iosChatSettingsOpen.mode === "group"
-                ? snapshot.groupChats.find((g) => g.id === iosChatSettingsOpen!.key)
-                : undefined;
-            const isDirectMode = iosChatSettingsOpen.mode === "direct";
-            const [csPid, csUuid] = isDirectMode ? iosChatSettingsOpen.key.split(":") : ["", ""];
-            const csExt =
-              isDirectMode && (csPid === "api" || csPid === "cli")
-                ? findDirectExternalAgentById(snapshot, csUuid)
-                : undefined;
-            const csAcc =
-              isDirectMode && !csExt
-                ? snapshot.accounts.find((a) => a.providerId === csPid && a.uuid === csUuid)
-                : undefined;
-            const csProv = csAcc
-              ? snapshot.providers.find((p) => p.id === csAcc.providerId)
-              : undefined;
-            const csDirectRec = isDirectMode
-              ? (snapshot.cueDirectChats ?? []).find(
-                  (c) => (c.providerId ?? "cue") === csPid && c.accountUuid === csUuid
-                )
-              : undefined;
-            const csArchivedTopics = csDirectRec?.archivedTopics ?? [];
-            const csMsgs = csDirectRec?.messages ?? [];
-            const csRemote = csExt ? getRemoteHostStatus(snapshot, csExt) : null;
-            const csIsCue = csPid === "cue";
-            const csIsDot = csPid === "dot";
-            const csIsGemini = csPid === "gemini";
-            const csIsXiaodou = csPid === "xiaodou";
-            const csIsPureNative = csIsCue || csIsDot || csIsGemini || csIsXiaodou;
-            const csCanSwitchWebView = Boolean(
-              csAcc && (!csIsPureNative || (csIsXiaodou && !isMobilePlatform(snapshot.platform)))
-            );
-            const directMeta: IosDirectChatSettingsMeta | undefined = isDirectMode
-              ? {
-                  displayName: csExt
-                    ? csExt.name
-                    : csAcc
-                      ? localizeAccountAlias(csAcc.alias)
-                      : csPid,
-                  providerLabel: csExt
-                    ? csExt.id === getLocalBrainChannelId(snapshot)
-                      ? t("内置大脑")
-                      : csExt.kind === "openai_api"
-                        ? "OpenAI API"
-                        : t("本地 CLI")
-                    : csProv
-                      ? localizeProviderShortName(csProv)
-                      : csPid,
-                  avatarHtml: csExt
-                    ? renderMemberAvatarNode(snapshot, undefined, csExt.name, "mini", csExt.kind, csExt.avatarUrl)
-                    : csAcc && csProv
-                      ? renderMemberAvatarNode(snapshot, csAcc, localizeAccountAlias(csAcc.alias), "mini", undefined)
-                      : "",
-                  isExternal: Boolean(csExt),
-                  isLocalBrain: Boolean(csExt && csExt.id === getLocalBrainChannelId(snapshot)),
-                  isRemoteHost: Boolean(csRemote?.isRemote),
-                  canSwitchWebView: csCanSwitchWebView,
-                  isCue: csIsCue,
-                  isDot: csIsDot,
-                  isGemini: csIsGemini,
-                  isXiaodou: csIsXiaodou,
-                  supportsLogout: csIsCue || csIsXiaodou || csIsDot || csIsGemini,
-                  archivedTopicsCount: csArchivedTopics.length,
-                  hasMessages: csMsgs.length > 0,
-                  canNewTopic: csMsgs.length > 0 || Boolean(csDirectRec?.threadUrl),
-                  isAuthenticated: csAcc ? csAcc.authState === "authenticated" : true,
-                  statusText: csExt
-                    ? csRemote?.isRemote
-                      ? csRemote.online
-                        ? t("在线")
-                        : t("离线")
-                      : t("协议直连")
-                    : csAcc?.authState === "authenticated"
-                      ? t("已登录")
-                      : t("未登录"),
-                  busy: cueStageBusy,
-                }
-              : undefined;
-            const settingsPageHtml = renderIosChatSettingsPage({
-              state: snapshot,
-              mode: iosChatSettingsOpen.mode,
-              key: iosChatSettingsOpen.key,
-              pinned: desktopPinnedIds.has(
-                iosChatSettingsOpen.mode === "group"
-                  ? `group:${iosChatSettingsOpen.key}`
-                  : `acc:${iosChatSettingsOpen.key}`
-              ),
-              english: isEng,
-              canPinRound: csGrp ? Boolean(getLatestRoundCompletedReplies(snapshot, csGrp)) : false,
-              sharedFilesCount: csGrp ? collectGroupSharedFiles(csGrp, snapshot).length : 0,
-              knowledgeCount: csGrp
-                ? (csGrp.sharedContext?.trim() ? 1 : 0) +
-                  (csGrp.sharedSkills ?? []).filter((s) => s.enabled).length
-                : 0,
-              memberAvatarGridHtml: csGrp ? iosTeam(snapshot,csGrp,true) : "",
-              directMeta,
-              confirmAction:
-                iosHistoryQuery !== null || iosDirectTopicsOpen
-                  ? null
-                  : iosChatSettingsConfirmAction,
-            });
+            const {
+              settingsPageHtml,
+              csGrp,
+              isDirectMode,
+              csPid,
+              csUuid,
+              csDirectRec,
+              csArchivedTopics,
+              csMsgs,
+            } = buildIosChatSettingsBaseHtml(snapshot, iosChatSettingsOpen, isEng);
             if (csGrp && iosHistoryQuery !== null) {
               return `${settingsPageHtml}
                 <div class="ios-pushed-backdrop ios-chat-history-backdrop"></div>
@@ -28340,8 +28427,9 @@ function render(): void {
       });
     } else if (isIosDirectChatFullscreen(modal, snapshot)) {
       // Priority 5: Direct Chat & Group Chat (z-index 90)
+      const directPageEl = document.querySelector<HTMLElement>("#ios-direct-chat-page");
       attachIosEdgeSwipeBack({
-        pageEl: document.querySelector<HTMLElement>("#ios-direct-chat-page"),
+        pageEl: directPageEl,
         canSwipe: () => !isModalCloseBlocked(modal),
         onCommitPop: () => {
           iosChatTrayOpen = false;
@@ -28349,10 +28437,12 @@ function render(): void {
           directSearchQuery = "";
           void closeCurrentModal({ skipAnim: true });
         },
+        swipeLeftPush: makeIosChatSwipeLeftPush(root, snapshot, directPageEl, "direct"),
       });
     } else if (showMobileGroupStage && modal.kind === "none") {
+      const groupPageEl = document.querySelector<HTMLElement>("#ios-group-chat-page");
       attachIosEdgeSwipeBack({
-        pageEl: document.querySelector<HTMLElement>("#ios-group-chat-page"),
+        pageEl: groupPageEl,
         canSwipe: () => !iosGroupCollabSheetOpen && !iosChatSettingsOpen,
         onCommitPop: () => {
           iosChatTrayOpen = false;
@@ -28361,6 +28451,7 @@ function render(): void {
           mobileGroupListOpen = true;
           render();
         },
+        swipeLeftPush: makeIosChatSwipeLeftPush(root, snapshot, groupPageEl, "group"),
       });
     }
 
