@@ -394,16 +394,16 @@ public class AccountSessionPlugin: Plugin {
 
   private static func shellBackgroundColor(themeOverride: String? = nil) -> UIColor {
     if themeOverride == "dark" {
-      return UIColor(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 17.0 / 255.0, alpha: 1.0)
+      return UIColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
     }
     if themeOverride == "light" {
-      return UIColor(red: 237.0 / 255.0, green: 237.0 / 255.0, blue: 237.0 / 255.0, alpha: 1.0)
+      return UIColor(red: 242.0 / 255.0, green: 242.0 / 255.0, blue: 247.0 / 255.0, alpha: 1.0)
     }
     return UIColor { traitCollection in
       if traitCollection.userInterfaceStyle == .dark {
-        return UIColor(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 17.0 / 255.0, alpha: 1.0)
+        return UIColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
       }
-      return UIColor(red: 237.0 / 255.0, green: 237.0 / 255.0, blue: 237.0 / 255.0, alpha: 1.0)
+      return UIColor(red: 242.0 / 255.0, green: 242.0 / 255.0, blue: 247.0 / 255.0, alpha: 1.0)
     }
   }
 

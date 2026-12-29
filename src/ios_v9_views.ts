@@ -17,6 +17,7 @@ import {
   isIosTabLayoutDefault,
   renderIosNavbar,
   renderIosRoomNavbar,
+  resolveAccountQuotaPercents,
 } from "./ios_redesign";
 
 function esc(value: string): string {
@@ -368,17 +369,7 @@ export function renderIosAccountProfilePage(opts: {
       : "warn";
 
   // Never fabricate 100% quota when logged out or backend returned no numeric percent.
-  const numericPct =
-    !isLoggedOut && typeof acc.quotaPercent === "number" && Number.isFinite(acc.quotaPercent)
-      ? Math.max(0, Math.min(100, Math.round(acc.quotaPercent)))
-      : null;
-  const detailUsedPct =
-    !isLoggedOut &&
-    typeof acc.quotaDetail?.planUsedPercent === "number" &&
-    Number.isFinite(acc.quotaDetail.planUsedPercent)
-      ? Math.max(0, Math.min(100, Math.round(acc.quotaDetail.planUsedPercent)))
-      : null;
-  const usedPct = detailUsedPct ?? numericPct;
+  const { usedPct, remainingPct } = resolveAccountQuotaPercents(acc);
   const barToneCls = isLoggedOut
     ? "tone-err is-muted"
     : usedPct === null
@@ -395,11 +386,11 @@ export function renderIosAccountProfilePage(opts: {
       : "";
   const quotaHeadline = isLoggedOut
     ? tr("不可用", "Unavailable")
-    : usedPct === null
+    : usedPct === null || remainingPct === null
       ? acc.quotaDetail?.planValue || acc.quotaText || tr("额度未知", "Unknown")
       : quotaUsedMode
         ? tr(`已用 ${usedPct}%`, `Used ${usedPct}%`)
-        : tr(`剩余 ${100 - usedPct}%`, `${100 - usedPct}% left`);
+        : tr(`剩余 ${remainingPct}%`, `${remainingPct}% left`);
   const quotaSubtext = isLoggedOut
     ? tr("登录态失效，请重新登录", "Session expired, please sign in again")
     : [acc.quotaDetail?.planValue, acc.quotaDetail?.planSubtext, usedPct !== null ? "" : acc.quotaText]
@@ -752,11 +743,13 @@ export function renderIosMultiSelectPage(opts: {
     const hay = `${acc.alias} ${provName} ${acc.groupName || ""} ${acc.accountEmail || ""}`.toLowerCase();
     if (q && !hay.includes(q)) continue;
 
-    const pct =
-      typeof acc.quotaPercent === "number" && Number.isFinite(acc.quotaPercent)
-        ? Math.max(0, Math.min(100, Math.round(acc.quotaPercent)))
-        : null;
-    const quotaTxt = pct === null ? (acc.quotaText || tr("额度未知", "Unknown")) : quotaUsedMode ? tr(`已用 ${pct}%`, `Used ${pct}%`) : tr(`剩余 ${100 - pct}%`, `${100 - pct}% left`);
+    const { usedPct: msUsedPct, remainingPct: msRemPct } = resolveAccountQuotaPercents(acc);
+    const quotaTxt =
+      msUsedPct === null || msRemPct === null
+        ? acc.quotaText || tr("额度未知", "Unknown")
+        : quotaUsedMode
+          ? tr(`已用 ${msUsedPct}%`, `Used ${msUsedPct}%`)
+          : tr(`剩余 ${msRemPct}%`, `${msRemPct}% left`);
     const list = sections.get(provName) ?? [];
     list.push({
       providerId: acc.providerId,

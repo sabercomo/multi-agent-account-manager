@@ -2685,6 +2685,43 @@ export function animateIosChatListFlip(
   });
 }
 
+/**
+ * Unified quota percentage semantics matching Rust backend:
+ * - `acc.quotaPercent` is REMAINING percent (0 = depleted, 100 = full).
+ * - `acc.quotaDetail.planUsedPercent` is USED percent (0 = untouched, 100 = depleted).
+ */
+export function resolveAccountQuotaPercents(acc: {
+  authState?: string;
+  quotaPercent?: number | null;
+  quotaDetail?: { planUsedPercent?: number | null } | null;
+}): { usedPct: number | null; remainingPct: number | null } {
+  if (acc.authState === "logged_out") {
+    return { usedPct: null, remainingPct: null };
+  }
+  const detailUsed =
+    typeof acc.quotaDetail?.planUsedPercent === "number" &&
+    Number.isFinite(acc.quotaDetail.planUsedPercent)
+      ? Math.max(0, Math.min(100, Math.round(acc.quotaDetail.planUsedPercent)))
+      : null;
+  const rawRemaining =
+    typeof acc.quotaPercent === "number" && Number.isFinite(acc.quotaPercent)
+      ? Math.max(0, Math.min(100, Math.round(acc.quotaPercent)))
+      : null;
+  const usedPct =
+    detailUsed !== null
+      ? detailUsed
+      : rawRemaining !== null
+        ? 100 - rawRemaining
+        : null;
+  const remainingPct =
+    rawRemaining !== null
+      ? rawRemaining
+      : detailUsed !== null
+        ? 100 - detailUsed
+        : null;
+  return { usedPct, remainingPct };
+}
+
 export function attachIosChatSwipePin(opts: {
   listEl: HTMLElement | null;
   scrollEl: HTMLElement | null;
@@ -2705,6 +2742,7 @@ export function attachIosChatSwipePin(opts: {
   let activeFg: HTMLElement | null = null;
   let activeActions: HTMLElement | null = null;
   let activeBtn: HTMLButtonElement | null = null;
+  let cachedActionWidth = 0;
   let actionWidth = 88;
   let startX = 0;
   let baseOffset = 0;
@@ -2855,7 +2893,7 @@ export function attachIosChatSwipePin(opts: {
       activeFg = fg;
       activeActions = actions;
       activeBtn = btn;
-      actionWidth = Math.max(84, btn?.offsetWidth || 88);
+      actionWidth = cachedActionWidth || 88;
       startX = x;
       reduced = isIosReduceMotion();
       tracking = false;
@@ -2884,6 +2922,10 @@ export function attachIosChatSwipePin(opts: {
         if (baseOffset >= -0.5 && dx > 0) return "reject";
         tracking = true;
         lockOffsetX = dx;
+        if (!cachedActionWidth && activeBtn) {
+          cachedActionWidth = Math.max(84, activeBtn.offsetWidth || 88);
+          actionWidth = cachedActionWidth;
+        }
         activeEntry.classList.add("is-swiping");
       }
       const raw = baseOffset + (dx - lockOffsetX);

@@ -110,6 +110,7 @@ import {
   renderIosActionSheet,
   renderIosNavbar,
   renderIosRoomNavbar,
+  resolveAccountQuotaPercents,
   saveIosContactsGroupMode,
   saveIosHiddenProviders,
   saveIosQuotaDisplayMode,
@@ -2829,8 +2830,8 @@ function findBestAvailableAccount(
   });
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => {
-    const ra = typeof a.quotaPercent === "number" ? Math.max(0, 100 - a.quotaPercent) : 50;
-    const rb = typeof b.quotaPercent === "number" ? Math.max(0, 100 - b.quotaPercent) : 50;
+    const ra = resolveAccountQuotaPercents(a).remainingPct ?? 50;
+    const rb = resolveAccountQuotaPercents(b).remainingPct ?? 50;
     return rb - ra;
   });
   return candidates[0];
@@ -5669,13 +5670,10 @@ function buildSidebarQuotaSummary(
     }
 
     const parsedMain = tBackend(splitQuotaValue(d.planValue).main || acc.quotaText || "");
-    const pct =
-      typeof acc.quotaPercent === "number"
-        ? Math.max(0, Math.min(100, acc.quotaPercent))
-        : null;
+    const { usedPct: fallbackUsedPct } = resolveAccountQuotaPercents(acc);
     return {
       tone,
-      barPct: pct,
+      barPct: fallbackUsedPct,
       wideText: parsedMain,
       narrowText: parsedMain,
       resetText,
@@ -5683,11 +5681,7 @@ function buildSidebarQuotaSummary(
     };
   }
 
-  const remPct =
-    typeof acc.quotaPercent === "number"
-      ? Math.max(0, Math.min(100, acc.quotaPercent))
-      : null;
-  const usedBar = remPct !== null ? Math.max(0, Math.min(100, 100 - remPct)) : null;
+  const { usedPct: usedBar } = resolveAccountQuotaPercents(acc);
   const text =
     (acc.quotaText ? tBackend(acc.quotaText.trim()) : "") || (usedBar !== null ? t("已用 {0}%", usedBar) : "");
   if (!text) return null;
@@ -17279,7 +17273,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <div class="modal-card">
           <div class="modal-title">${title}</div>
           ${creating && hasProExtensions() ? `
-            <div class="settings-tabs" role="tablist" style="margin-bottom:10px;">
+            <div class="settings-tabs maam-tabs-mb" role="tablist">
               <button class="settings-tab-btn${!isBatch ? " active" : ""}" type="button" data-add-mode="single" ${saving ? "disabled" : ""}>${tHtml("单个创建")}</button>
               <button class="settings-tab-btn${isBatch ? " active" : ""}" type="button" data-add-mode="batch" ${saving ? "disabled" : ""}>${tHtml("批量导入 Cookie")}</button>
             </div>
@@ -17429,10 +17423,10 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           ${cookieInfo ? `<div class="cookie-detail-box ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.detailText)}</span></div>` : ""}
           ${isBatch ? `
             <div class="cookie-import-section">
-              <div class="setting-field-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                <label class="modal-desc" for="modal-batch-cookie-input" style="margin:0;">${tHtml("批量粘贴或导入多份 Cookie（每行 1 个账号，或用 --- 分隔 Netscape / JSON）")}</label>
-                <div style="display:flex;gap:6px;flex-shrink:0;">
-                  <input id="modal-batch-cookie-files" type="file" multiple accept=".json,.txt" style="display:none" />
+              <div class="setting-field-head maam-field-head-row">
+                <label class="modal-desc maam-m0" for="modal-batch-cookie-input">${tHtml("批量粘贴或导入多份 Cookie（每行 1 个账号，或用 --- 分隔 Netscape / JSON）")}</label>
+                <div class="maam-flex-gap-6">
+                  <input id="modal-batch-cookie-files" class="maam-hidden-file" type="file" multiple accept=".json,.txt" />
                   <button id="modal-batch-file-btn" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("选择多个文件")}</button>
                   ${(accountModal.batchFiles?.length ?? 0) > 0 ? `<button id="modal-batch-file-clear" class="btn mini-test-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("清空文件 ({0})", String(accountModal.batchFiles?.length ?? 0))}</button>` : ""}
                 </div>
@@ -17440,12 +17434,12 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               <textarea id="modal-batch-cookie-input" class="modal-textarea compact-cookie-textarea" rows="5" placeholder="${tHtml("每行一条：a=1; b=2 或 备注----a=1; b=2\n多份 Netscape / JSON 可用独立行 --- 分隔，或直接点右上角批量选择多个 Cookie 文件")}" ${saving ? "disabled" : ""}>${escapeHtml(accountModal.batchTextDraft ?? "")}</textarea>
               <div class="modal-hint" id="modal-batch-count-hint">${tHtml("已识别 {0} 个待导入账号（将统一应用上方代理与时区设置，备注留空自动提取登录邮箱）", String(batchItems.length))}</div>
               ${accountModal.batchResult ? `
-                <div class="cookie-detail-box ${accountModal.batchResult.failed > 0 ? "warn" : "ok"}" style="margin-top:8px;flex-direction:column;align-items:flex-start;gap:4px;">
+                <div class="cookie-detail-box maam-batch-res-col ${accountModal.batchResult.failed > 0 ? "warn" : "ok"}">
                   <div><strong>${tHtml("导入结果：成功 {0} 个，失败 {1} 个", String(accountModal.batchResult.succeeded), String(accountModal.batchResult.failed))}</strong></div>
                   ${accountModal.batchResult.results
                     .filter((r) => !r.ok)
                     .slice(0, 6)
-                    .map((r) => `<div style="font-size:11.5px;">#${r.index + 1} ${escapeHtml(r.alias)}：${escapeHtml(tBackend(r.error || "导入失败"))}</div>`)
+                    .map((r) => `<div class="maam-batch-res-line">#${r.index + 1} ${escapeHtml(r.alias)}：${escapeHtml(tBackend(r.error || "导入失败"))}</div>`)
                     .join("")}
                 </div>
               ` : ""}
@@ -18877,7 +18871,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           : ""
       }
       ${brainAccountsPickerHtml}
-      <div class="setting-field-head" style="margin-top:6px;">
+      <div class="setting-field-head maam-field-head-mt">
         <span class="modal-desc">${tHtml("或自定义 OpenAI 兼容 API（可选，支持原生视觉控电脑）")}</span>
       </div>
       <div class="skill-presets-row">
@@ -18961,6 +18955,45 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         `;
       })
       .join("");
+    if (isIosPlatform(state.platform)) {
+      const iosRowsHtml = orderedIds
+        .map((id, idx) => {
+          const item = byId.get(id)!;
+          const checked = !hiddenSet.has(id);
+          return `
+            <div class="ios-filter-cfg-row">
+              <label class="ios-filter-cfg-check">
+                <input class="setting-checkbox" type="checkbox" data-filter-toggle-id="${escapeHtml(id)}" ${checked ? "checked" : ""} />
+                <span class="ios-row-body">
+                  <span class="ios-row-title">${escapeHtml(item.label)}</span>
+                  <span class="ios-row-sub tnum">${tHtml("{0} 项", item.count)}</span>
+                </span>
+              </label>
+              <div class="ios-filter-cfg-ops">
+                <button class="ios-filter-move-btn" data-filter-move-id="${escapeHtml(id)}" data-filter-move-dir="up" type="button" aria-label="${tHtml("上移")}" ${idx === 0 ? "disabled" : ""}>▲</button>
+                <button class="ios-filter-move-btn" data-filter-move-id="${escapeHtml(id)}" data-filter-move-dir="down" type="button" aria-label="${tHtml("下移")}" ${idx === orderedIds.length - 1 ? "disabled" : ""}>▼</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+      return `
+        <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+          <div class="modal-card filter-cfg-modal-card">
+            <div class="ios-sheet-top-bar">
+              <button id="modal-cancel-btn" class="ios-sheet-action-btn" type="button">${tHtml("取消")}</button>
+              <div class="ios-sheet-top-title">${tHtml("自定义顶部筛选")}</div>
+              <button id="chat-filter-save-btn" class="ios-sheet-action-btn primary" type="button">${tHtml("保存")}</button>
+            </div>
+            <div class="ios-sheet-desc">${tHtml("勾选要显示的平台或分组，调整先后顺序（「全部」固定在首位）。")}</div>
+            <div class="ios-group">${iosRowsHtml}</div>
+            <div class="ios-sheet-foot-bar">
+              <button id="chat-filter-reset-btn" class="ios-pill-btn" type="button">${tHtml("恢复默认")}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card filter-cfg-modal-card">
@@ -19256,12 +19289,12 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <input id="ext-agent-name-input" class="modal-input" maxlength="40" placeholder="${tHtml("群聊显示名称（如：GPT-4o / Claude-Code / DeepSeek）")}" value="${escapeHtml(eModal.nameDraft)}" ${saving ? "disabled" : ""} />
             <div class="avatar-picker-row">
               <div class="avatar-picker-preview">${renderMemberAvatarNode(state, undefined, eModal.nameDraft || (eModal.formKind === "openai_api" ? "API" : "CLI"), "mini", eModal.formKind, eModal.avatarUrlDraft || null)}</div>
-              <label class="mini-btn" style="cursor:pointer;">
+              <label class="mini-btn maam-pointer">
                 ${tHtml("上传头像")}
                 <input id="ext-agent-avatar-file" type="file" accept="image/*" hidden ${saving ? "disabled" : ""} />
               </label>
               ${eModal.avatarUrlDraft ? `<button id="ext-agent-avatar-clear-btn" class="mini-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("清除头像")}</button>` : ""}
-              <span class="modal-hint" style="margin:0;">${tHtml("单聊与群聊消息均会显示")}</span>
+              <span class="modal-hint maam-m0">${tHtml("单聊与群聊消息均会显示")}</span>
             </div>
             ${fieldsHtml}
             <div class="skill-editor-actions">
@@ -20306,7 +20339,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       <div class="ext-agent-main">
                         <div class="ext-agent-title">
                           <span>${escapeHtml(cp.name)}</span>
-                          <span class="group-provider-tag" style="background:${customProviderBadgeColor(cp.id)};color:#fff">${escapeHtml(cp.shortName)}</span>
+                          <span class="group-provider-tag maam-cp-badge">${escapeHtml(cp.shortName)}</span>
                         </div>
                         <div class="ext-agent-sub">${escapeHtml(cp.entryUrl)}</div>
                       </div>
@@ -20743,6 +20776,43 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             (n.tags ?? []).some((tg) => tg.toLowerCase().includes(q))
         )
       : notes;
+    if (isIosPlatform(state.platform)) {
+      return `
+        <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+          <div class="modal-card">
+            <div class="ios-sheet-top-bar">
+              <div class="ios-sheet-top-title">${tHtml("从笔记本引用")}</div>
+              <button id="modal-cancel-btn" class="ios-sheet-action-btn" type="button">${tHtml("关闭")}</button>
+            </div>
+            <div class="ios-search-wrap maam-tabs-mb">
+              <div class="ios-search-box">
+                ${IOS_ICONS.search}
+                <input id="note-picker-search-input" type="search" placeholder="${tHtml("搜索笔记标题或关键字…")}" value="${escapeHtml(pModal.query)}" />
+              </div>
+            </div>
+            ${
+              filtered.length === 0
+                ? `<div class="ios-empty-card"><div class="ios-empty-card-title">${escapeHtml(q ? t("未找到匹配的笔记") : t("暂无可引用笔记"))}</div></div>`
+                : `<div class="ios-group">
+                    ${filtered
+                      .map(
+                        (n) => `
+                          <button class="ios-note-pick-row" data-pick-note-id="${escapeHtml(n.id)}" type="button">
+                            <span class="ios-row-body">
+                              <span class="ios-row-title">${n.pinned ? "★ " : ""}${escapeHtml(n.title)}</span>
+                              <span class="ios-row-sub">${escapeHtml(n.content.replace(/\s+/g, " ").trim().slice(0, 90))}</span>
+                            </span>
+                            <span class="ios-pill-btn tint">${tHtml("引用")}</span>
+                          </button>
+                        `
+                      )
+                      .join("")}
+                  </div>`
+            }
+          </div>
+        </div>
+      `;
+    }
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card group-knowledge-modal-card">
@@ -21353,7 +21423,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                       <div class="ios-section-header"><span>${tHtml("服务器地址")}</span></div>
                       <div class="ios-group ios-acc-form-group">
                         <div class="ios-acc-field-row">
-                          <input id="account-server-url-input" class="ios-acc-field-input" maxlength="260" autocomplete="url" autocapitalize="none" placeholder="${tHtml("https://sync.example.com 或 http://127.0.0.1:8787")}" value="${escapeHtml(aModal.serverUrl)}" ${anyBusy ? "disabled" : ""} />
+                          <input id="account-server-url-input" class="ios-acc-field-input" maxlength="260" autocomplete="url" autocapitalize="none" placeholder="${tHtml("https://sync.example.com")}" value="${escapeHtml(aModal.serverUrl)}" ${anyBusy ? "disabled" : ""} />
                         </div>
                       </div>
                     </div>`
@@ -22076,12 +22146,12 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <div class="acc-group-mgr-section">
               <div class="acc-group-mgr-section-title">
                 <span>${tHtml("已有分组")}</span>
-                <span class="modal-hint" style="margin:0;font-weight:400;">${tHtml("解散分组仅将账号设为未分组，不会删除账号")}</span>
+                <span class="modal-hint maam-hint-inline">${tHtml("解散分组仅将账号设为未分组，不会删除账号")}</span>
               </div>
               <div class="acc-group-mgr-existing">
                 ${
                   stats.groups.length === 0
-                    ? `<div class="modal-hint" style="margin:4px 0;">${tHtml("暂无账号分组，可在下方勾选账号创建分组")}</div>`
+                    ? `<div class="modal-hint maam-hint-my4">${tHtml("暂无账号分组，可在下方勾选账号创建分组")}</div>`
                     : stats.groups
                         .map((g) => {
                           const draft = gm.renameDrafts[g.name] ?? g.name;
@@ -22101,7 +22171,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <div class="acc-group-mgr-section">
               <div class="acc-group-mgr-section-title">
                 <span>${tHtml("批量分组 / 删除")}</span>
-                <span class="modal-hint" style="margin:0;font-weight:400;">${tHtml("已选 {0} 个账号", selectedSet.size)}</span>
+                <span class="modal-hint maam-hint-inline">${tHtml("已选 {0} 个账号", selectedSet.size)}</span>
               </div>
               <div class="acc-group-mgr-toolbar">
                 <select id="acc-group-mgr-provider" class="modal-input modal-select" ${saving ? "disabled" : ""}>
@@ -22125,7 +22195,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               <div class="acc-group-mgr-list">
                 ${
                   visibleAccounts.length === 0
-                    ? `<div class="modal-hint" style="padding:8px;">${tHtml("没有匹配的账号")}</div>`
+                    ? `<div class="modal-hint maam-hint-p8">${tHtml("没有匹配的账号")}</div>`
                     : visibleAccounts
                         .map((acc) => {
                           const key = proxyHealthKey(acc.providerId, acc.uuid);
@@ -22247,7 +22317,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               unclaimed > 0 || ltRound
                 ? hasIosNoticeHost()
                   ? `
-                    <div class="ios-section" style="margin:0 0 12px">
+                    <div class="ios-section maam-ann-banner-sec">
                       <div class="ios-group">
                         <button class="ios-row no-icon" data-open-lottery-from-notice="" type="button">
                           <span class="ios-row-body">
@@ -22270,7 +22340,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             }
             ${
               items.length === 0
-                ? `<div class="modal-hint" style="padding:18px 0;text-align:center;">${tHtml("暂无公告")}</div>`
+                ? `<div class="modal-hint maam-hint-empty-center">${tHtml("暂无公告")}</div>`
                 : items
                     .map((it) => {
                       const lvl = it.level === "urgent" ? "urgent" : it.level === "warn" ? "warn" : "info";
@@ -23592,30 +23662,7 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
       const isLoggedOut = acc.authState === "logged_out";
       const presence = resolveAccountPresence(state, acc);
       const isLimited = presence.state === "limited";
-      const detailUsedPct =
-        !isLoggedOut &&
-        typeof acc.quotaDetail?.planUsedPercent === "number" &&
-        Number.isFinite(acc.quotaDetail.planUsedPercent)
-          ? Math.max(0, Math.min(100, Math.round(acc.quotaDetail.planUsedPercent)))
-          : null;
-      const remainingFromRaw =
-        !isLoggedOut &&
-        typeof acc.quotaPercent === "number" &&
-        Number.isFinite(acc.quotaPercent)
-          ? Math.max(0, Math.min(100, Math.round(acc.quotaPercent)))
-          : null;
-      const usedPct =
-        detailUsedPct !== null
-          ? detailUsedPct
-          : remainingFromRaw !== null
-            ? 100 - remainingFromRaw
-            : null;
-      const remainingPct =
-        remainingFromRaw !== null
-          ? remainingFromRaw
-          : detailUsedPct !== null
-            ? 100 - detailUsedPct
-            : null;
+      const { usedPct, remainingPct } = resolveAccountQuotaPercents(acc);
       const statusTxt = isLoggedOut
         ? t("需登录")
         : isLimited
@@ -25710,7 +25757,7 @@ function renderNativeDirectStageCard(
         : "";
     return `
       <div class="${isModal ? "modal-card cue-stage-modal" : "stage-card cue-stage-card"}" data-gemini-uuid="${escapeHtml(acc.uuid)}">
-        ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("Gemini · 原生协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
+        ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("Gemini · 原生协议账号")}</span>${isIosPlatform(state.platform) ? `<button id="modal-cancel-btn" class="ios-sheet-action-btn" type="button">${tHtml("关闭")}</button>` : `<button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button>`}</div>` : ""}
         ${
           isWaiting
             ? `<div class="stage-logo-orbit"><span class="stage-orbit-ring"></span>${avatarHtml}</div>`
@@ -25760,7 +25807,7 @@ function renderNativeDirectStageCard(
     const isWaiting = state.dotBrowserWaitingUuid === acc.uuid;
     return `
       <div class="${isModal ? "modal-card cue-stage-modal" : "stage-card cue-stage-card"}" data-dot-uuid="${escapeHtml(acc.uuid)}">
-        ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("ChatGPT · Dot 协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
+        ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("ChatGPT · Dot 协议账号")}</span>${isIosPlatform(state.platform) ? `<button id="modal-cancel-btn" class="ios-sheet-action-btn" type="button">${tHtml("关闭")}</button>` : `<button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button>`}</div>` : ""}
         ${
           isWaiting
             ? `<div class="stage-logo-orbit"><span class="stage-orbit-ring"></span>${avatarHtml}</div>`
@@ -25865,7 +25912,7 @@ function renderNativeDirectStageCard(
           : smsTabHtml;
     return `
       <div class="${isModal ? "modal-card cue-stage-modal" : "stage-card cue-stage-card"}" data-xiaodou-uuid="${escapeHtml(acc.uuid)}">
-        ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("小豆协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
+        ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("小豆协议账号")}</span>${isIosPlatform(state.platform) ? `<button id="modal-cancel-btn" class="ios-sheet-action-btn" type="button">${tHtml("关闭")}</button>` : `<button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button>`}</div>` : ""}
         ${avatarHtml}
         <div class="cue-stage-heading">
           <div class="placeholder-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
@@ -25909,7 +25956,7 @@ function renderNativeDirectStageCard(
 
   return `
     <div class="${isModal ? "modal-card cue-stage-modal" : "stage-card cue-stage-card"}" data-cue-uuid="${escapeHtml(acc.uuid)}">
-      ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("Cue 协议账号")}</span><button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button></div>` : ""}
+      ${isModal ? `<div class="cue-modal-top"><span class="cue-modal-title">${tHtml("Cue 协议账号")}</span>${isIosPlatform(state.platform) ? `<button id="modal-cancel-btn" class="ios-sheet-action-btn" type="button">${tHtml("关闭")}</button>` : `<button id="modal-cancel-btn" class="ghost-icon-btn" type="button" aria-label="${tHtml("关闭")}">✕</button>`}</div>` : ""}
       ${avatarHtml}
       <div class="cue-stage-heading">
         <div class="placeholder-title">${escapeHtml(localizeAccountAlias(acc.alias))}</div>
@@ -26846,7 +26893,9 @@ function formatComposerHintText(
   if (workflowMode === "a2a_relay") {
     return t("A2A 接力模式：成员回复正文包含 @成员 将自动触发下一跳（上限 {0} 跳）", maxRelayHops);
   }
-  return t("向全体成员发送（输入 @ 可点名，Enter 发送，Shift+Enter 换行）");
+  return isMobilePlatform(snapshot?.platform)
+    ? t("向全体成员发送（输入 @ 可点名指定成员）")
+    : t("向全体成员发送（输入 @ 可点名，Enter 发送，Shift+Enter 换行）");
 }
 
 function getLatestRoundCompletedReplies(
