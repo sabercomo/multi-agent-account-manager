@@ -130,6 +130,7 @@ const APP_COMMANDS: &[&str] = &[
   "get_site_adapters",
   "save_site_adapter_overrides",
   "reset_site_adapter_overrides",
+  "get_app_version",
   "check_for_updates",
   "download_and_install_update",
   "apply_frontend_hot_update",

@@ -1,0 +1,164 @@
+name: T3 Desktop CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/desktop-t3-hallmark-ui
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t3-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows x64 T3 NSIS
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - run: npm ci
+      - name: Fetch sing-box sidecar (Windows)
+        run: node scripts/fetch-sing-box.mjs --targets x86_64-pc-windows-msvc
+      - name: Build Windows NSIS installer
+        env:
+          DIEHAO_EDITION: community
+        run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.desktop.conf.json --ci
+      - uses: actions/upload-artifact@v7
+        with:
+          name: t3-windows-x64-nsis
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+  windows-smoke:
+    name: Windows x64 real-app smoke
+    needs: windows-x64
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v7
+        with:
+          name: t3-windows-x64-nsis
+          path: artifacts/nsis
+      - name: Install T3 desktop build silently
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path "artifacts/nsis" -Filter "*-setup.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "NSIS installer not found in artifacts/nsis" }
+          Write-Host "Installing $($exe.FullName)"
+          $proc = Start-Process -FilePath $exe.FullName -ArgumentList "/S" -Wait -PassThru
+          Write-Host "Installer exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "Installer exited with $($proc.ExitCode)" }
+          $exeNames = @("multi-agent-account-manager.exe", "叠号.exe")
+          $candidates = @(
+            (Join-Path $env:LOCALAPPDATA "叠号"),
+            (Join-Path $env:ProgramFiles "叠号"),
+            (Join-Path ${env:ProgramFiles(x86)} "叠号")
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          $appExe = $null
+          foreach ($dir in $candidates) {
+            foreach ($name in $exeNames) {
+              $found = Get-ChildItem -Path $dir -Filter $name -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($found) { $appExe = $found.FullName; break }
+            }
+            if ($appExe) { break }
+          }
+          if (-not $appExe) {
+            $roots = @($env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ -and (Test-Path $_) }
+            foreach ($root in $roots) {
+              foreach ($name in $exeNames) {
+                $found = Get-ChildItem -Path $root -Filter $name -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($found) { $appExe = $found.FullName; break }
+              }
+              if ($appExe) { break }
+            }
+          }
+          if (-not $appExe) { throw "Installed app executable not found (multi-agent-account-manager.exe)" }
+          Write-Host "Installed app: $appExe"
+          $appExe | Out-File -Encoding utf8 artifacts/app-path.txt
+      - name: Launch app with WebView2 CDP and run real-app smoke
+        shell: pwsh
+        run: |
+          $appExe = (Get-Content "artifacts/app-path.txt" -Raw).Trim()
+          Get-Process -Name "multi-agent-account-manager", "叠号" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 1
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222 --remote-allow-origins=*"
+          $env:DIEHAO_WEBVIEW_CDP_PORT = "9222"
+          $logOut = Join-Path $PWD "artifacts/app-stdout.log"
+          $logErr = Join-Path $PWD "artifacts/app-stderr.log"
+          $proc = Start-Process -FilePath $appExe -PassThru -RedirectStandardOutput $logOut -RedirectStandardError $logErr
+          $proc.Id | Out-File -Encoding utf8 artifacts/app.pid
+          Write-Host "Started app pid=$($proc.Id)"
+          try {
+            node scripts/t3-windows-smoke.mjs artifacts/smoke
+            $code = $LASTEXITCODE
+          } finally {
+            $saveFiles = Join-Path $env:APPDATA "com.ldjx.accountmanager"
+            Write-Host "AppData dir exists: $(Test-Path $saveFiles)"
+            try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
+          }
+          if ($code -ne 0) { throw "Windows real-app smoke failed with exit code $code" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: t3-windows-smoke-evidence
+          path: artifacts/
+          if-no-files-found: warn
+
+  macos-build:
+    name: macOS arm64 build verification
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - run: npm ci
+      - run: npm run build
+      - name: Fetch sing-box sidecar (macOS arm64)
+        run: node scripts/fetch-sing-box.mjs --targets aarch64-apple-darwin
+      - name: Rust library tests
+        env:
+          DIEHAO_EDITION: community
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
+      - name: Build T3 macOS app bundle
+        env:
+          DIEHAO_EDITION: community
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+        run: npm run tauri -- build --config src-tauri/tauri.desktop.conf.json --target aarch64-apple-darwin --bundles app --ci
+      - uses: actions/upload-artifact@v7
+        with:
+          name: t3-macos-app-bundle
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app
+          if-no-files-found: error

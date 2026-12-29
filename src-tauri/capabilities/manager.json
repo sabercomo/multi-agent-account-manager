@@ -129,6 +129,7 @@
     "allow-get-site-adapters",
     "allow-save-site-adapter-overrides",
     "allow-reset-site-adapter-overrides",
+    "allow-get-app-version",
     "allow-check-for-updates",
     "allow-download-and-install-update",
     "allow-apply-frontend-hot-update",

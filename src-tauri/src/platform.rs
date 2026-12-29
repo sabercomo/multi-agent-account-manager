@@ -5928,13 +5928,33 @@ pub fn windows_manager_should_use_sw_render(base_dir: &std::path::Path) -> bool 
   false
 }
 
+// Runtime opt-in only (used by CI smoke): allow a local WebView2 DevTools port
+// when DIEHAO_WEBVIEW_CDP_PORT is explicitly provided in the process environment.
+// Production launches never set it, so the default browser arguments stay unchanged.
+#[allow(dead_code)]
+fn windows_cdp_debug_args() -> String {
+  match std::env::var("DIEHAO_WEBVIEW_CDP_PORT")
+    .ok()
+    .map(|s| s.trim().to_string())
+    .filter(|s| {
+      !s.is_empty()
+        && s.chars().all(|c| c.is_ascii_digit())
+        && s.parse::<u16>().is_ok_and(|p| p >= 1024)
+    }) {
+    Some(port) => format!(" --remote-debugging-port={port} --remote-allow-origins=*"),
+    None => String::new(),
+  }
+}
+
 #[cfg(windows)]
 pub fn windows_manager_webview_args(software_render: bool) -> String {
-  if software_render {
+  let mut args = if software_render {
     "--disable-gpu --disable-gpu-compositing --disable-gpu-sandbox --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion".to_string()
   } else {
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion".to_string()
-  }
+  };
+  args.push_str(&windows_cdp_debug_args());
+  args
 }
 
 #[cfg(windows)]
