@@ -1,5 +1,6 @@
 const APP_COMMANDS: &[&str] = &[
   "get_manager_state",
+  "get_app_version",
   "mark_manager_ui_painted",
   "select_provider",
   "add_account",

@@ -8,6 +8,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-get-manager-state",
+    "allow-get-app-version",
     "allow-mark-manager-ui-painted",
     "allow-select-provider",
     "allow-add-account",
