@@ -6112,3 +6112,40 @@
   justify-content: flex-end;
 }
 
+
+/* Release notes markdown inside iOS update page */
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md {
+  white-space: normal;
+  word-break: break-word;
+}
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md .release-notes-h {
+  color: var(--ios-label-primary);
+  font-size: calc(15px * var(--ios-font-scale, 1));
+  margin: 13px 0 6px;
+}
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md .release-notes-h2,
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md .release-notes-h3 {
+  font-size: calc(14px * var(--ios-font-scale, 1));
+}
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md .release-notes-p {
+  margin: 0 0 9px;
+}
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md .release-notes-list {
+  margin: 4px 0 9px;
+  padding-left: 20px;
+}
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md .release-notes-quote {
+  background: var(--ios-bg-fill-quaternary);
+  border-left-color: var(--ios-tint);
+  color: var(--ios-label-secondary);
+}
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md a {
+  color: var(--ios-tint);
+}
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md .release-notes-inline-code {
+  background: var(--ios-bg-fill-tertiary);
+  color: var(--ios-label-primary);
+}
+:root[data-platform="ios"] .ios-update-notes-body.release-notes-md .release-notes-hr {
+  border-top-color: var(--ios-separator);
+}

@@ -7,15 +7,15 @@ use tauri::Emitter;
 use url::Url;
 
 const LATEST_MANIFEST_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/latest.json";
+  "https://github.com/sabercomo/multi-agent-account-manager/releases/latest/download/latest.json";
 const LATEST_COMMUNITY_MANIFEST_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases/latest/download/latest-community.json";
+  "https://github.com/sabercomo/multi-agent-account-manager/releases/latest/download/latest-community.json";
 const GITHUB_LATEST_API_URL: &str =
-  "https://api.github.com/repos/ldjx7/multi-agent-account-manager/releases/latest";
+  "https://api.github.com/repos/sabercomo/multi-agent-account-manager/releases/latest";
 const GITHUB_RELEASES_LIST_API_URL: &str =
-  "https://api.github.com/repos/ldjx7/multi-agent-account-manager/releases?per_page=20";
+  "https://api.github.com/repos/sabercomo/multi-agent-account-manager/releases?per_page=20";
 const RELEASES_PAGE_URL: &str =
-  "https://github.com/ldjx7/multi-agent-account-manager/releases";
+  "https://github.com/sabercomo/multi-agent-account-manager/releases";
 const RAW_SERVER_URL: &str = match option_env!("DIEHAO_SERVER_URL") {
   Some(v) => v,
   None => "",
@@ -25,13 +25,15 @@ const RAW_EDITION: &str = match option_env!("DIEHAO_EDITION") {
   None => "",
 };
 
+const FORK_MACOS_T3_ASSET: &str = "account-manager-macos-t3-arm64.zip";
+const FORK_WINDOWS_T3_ASSET: &str = "account-manager-windows-t3-x64-setup.exe";
+const FORK_IOS_ASSET: &str = "account-manager-ios-unsigned.ipa";
+
 pub fn current_edition() -> &'static str {
+  // This fork ships the community/redesign build by default; only an explicit
+  // official edition build opts into the upstream official channel.
   let raw = RAW_EDITION.trim();
-  if raw.eq_ignore_ascii_case("community") {
-    "community"
-  } else if raw.eq_ignore_ascii_case("official") {
-    "official"
-  } else if cfg!(has_local_extensions) || !RAW_SERVER_URL.trim().is_empty() {
+  if raw.eq_ignore_ascii_case("official") {
     "official"
   } else {
     "community"
@@ -42,23 +44,91 @@ fn is_community_edition() -> bool {
   current_edition() == "community"
 }
 
-fn is_community_asset_name(name: &str) -> bool {
-  name.to_ascii_lowercase().contains("community")
+fn fork_asset_for_platform(platform: &str) -> Option<&'static str> {
+  match platform {
+    "macos" => Some(FORK_MACOS_T3_ASSET),
+    "windows" => Some(FORK_WINDOWS_T3_ASSET),
+    "ios" => Some(FORK_IOS_ASSET),
+    _ => None,
+  }
 }
 
-fn is_community_url_or_filename(url: &str, filename: Option<&str>) -> bool {
-  if filename.is_some_and(is_community_asset_name) {
+fn is_fork_t3_asset_name(name: &str) -> bool {
+  let lower = name.trim().to_ascii_lowercase();
+  lower == FORK_MACOS_T3_ASSET || lower == FORK_WINDOWS_T3_ASSET || lower == FORK_IOS_ASSET
+}
+
+fn is_community_asset_name(name: &str) -> bool {
+  let lower = name.trim().to_ascii_lowercase();
+  lower.contains("community") || is_fork_t3_asset_name(&lower)
+}
+
+fn is_fork_release_url(url: &str) -> bool {
+  let Ok(parsed) = Url::parse(url.trim()) else {
+    return false;
+  };
+  let Some(host) = parsed.host_str() else {
+    return false;
+  };
+  if !host.eq_ignore_ascii_case("github.com") {
+    return false;
+  }
+  let path = parsed.path().trim_start_matches('/').to_ascii_lowercase();
+  path.starts_with("sabercomo/multi-agent-account-manager/releases/")
+}
+
+fn is_trusted_community_asset_url(url: &str) -> bool {
+  if is_fork_release_url(url) {
     return true;
   }
   if let Ok(parsed) = Url::parse(url.trim()) {
-    let path_lower = parsed.path().to_ascii_lowercase();
-    if path_lower.contains("-community/") {
+    if parsed.scheme() == "http" && is_allowed_http_loopback(&parsed) {
       return true;
     }
-    if let Some(last) = path_lower.rsplit('/').next() {
-      if last.contains("community") {
+    if let Some(host) = parsed.host_str() {
+      if is_allowed_server_host(host) {
         return true;
       }
+    }
+  }
+  false
+}
+
+fn asset_filename_matches_platform(platform: &str, name: &str) -> bool {
+  let base = name.trim().rsplit('/').next().unwrap_or("");
+  let base = base.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+  match platform {
+    "macos" => {
+      base.contains("macos")
+        && (base.ends_with(".zip") || base.ends_with(".app.tar.gz") || base.ends_with(".dmg"))
+    }
+    "windows" => {
+      base.contains("windows") && (base.ends_with("-setup.exe") || base.ends_with(".exe"))
+    }
+    "ios" => base.contains("ios") && base.ends_with(".ipa"),
+    "linux" => {
+      base.contains("linux") && (base.ends_with(".appimage") || base.ends_with(".deb"))
+    }
+    "android" => {
+      base.contains("android") && (base.ends_with("-release.apk") || base.ends_with(".apk"))
+    }
+    _ => false,
+  }
+}
+
+fn is_community_url_or_filename(url: &str, filename: Option<&str>) -> bool {
+  if !is_trusted_community_asset_url(url) {
+    return false;
+  }
+  if let Some(name) = filename {
+    if !name.trim().is_empty() {
+      return is_community_asset_name(name);
+    }
+  }
+  if let Ok(parsed) = Url::parse(url.trim()) {
+    if let Some(last) = parsed.path().rsplit('/').next() {
+      let lower = last.to_ascii_lowercase();
+      return lower.contains("community") || is_fork_t3_asset_name(&lower);
     }
   }
   false
@@ -69,7 +139,7 @@ fn is_asset_allowed_for_edition(edition: &str, url: &str, filename: Option<&str>
   if edition == "community" {
     is_comm
   } else {
-    !is_comm
+    !is_comm && !is_fork_release_url(url)
   }
 }
 
@@ -246,13 +316,21 @@ struct GithubAsset {
 fn clean_version(raw: &str) -> &str {
   let trimmed = raw.trim().trim_start_matches(['v', 'V']);
   const SUFFIX: &str = "-community";
-  if trimmed.len() >= SUFFIX.len()
+  let without_community = if trimmed.len() >= SUFFIX.len()
     && trimmed[trimmed.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX)
   {
     &trimmed[..trimmed.len() - SUFFIX.len()]
   } else {
     trimmed
+  };
+  const REDESIGN_MARKER: &str = "-redesign.";
+  if let Some(idx) = without_community.rfind(REDESIGN_MARKER) {
+    let tail = &without_community[idx + REDESIGN_MARKER.len()..];
+    if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) {
+      return &without_community[..idx];
+    }
   }
+  without_community
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -306,6 +384,9 @@ fn validate_download_url(raw: &str) -> Result<Url, String> {
   if !is_allowed_github_host(host) && !is_allowed_server_host(host) {
     return Err(format!("不支持的更新源主机: {host}"));
   }
+  if is_community_edition() && is_allowed_github_host(host) && !is_fork_release_url(raw) {
+    return Err("更新包来源不是当前项目官方仓库，已阻止下载".to_string());
+  }
   Ok(parsed)
 }
 
@@ -345,8 +426,8 @@ fn default_filename_for_platform(version: &str, url: &str) -> String {
   }
   let ver = clean_version(version);
   match crate::platform::current_platform_name() {
-    "macos" => format!("account-manager-{ver}-macos.app.tar.gz"),
-    "windows" => format!("account-manager-{ver}-windows-setup.exe"),
+    "macos" => FORK_MACOS_T3_ASSET.to_string(),
+    "windows" => FORK_WINDOWS_T3_ASSET.to_string(),
     "linux" => {
       if is_community_edition() {
         format!("community-{ver}-linux-x64.AppImage")
@@ -355,7 +436,7 @@ fn default_filename_for_platform(version: &str, url: &str) -> String {
       }
     }
     "android" => format!("account-manager-{ver}-android.apk"),
-    "ios" => "account-manager-ios-unsigned.ipa".to_string(),
+    "ios" => FORK_IOS_ASSET.to_string(),
     _ => format!("account-manager-{ver}.bin"),
   }
 }
@@ -365,19 +446,24 @@ fn select_github_asset<'a>(
   platform: &str,
   want_community: bool,
 ) -> Option<&'a GithubAsset> {
-  let filtered = |pred: &dyn Fn(&str) -> bool| {
-    assets
-      .iter()
-      .find(|a| is_community_asset_name(&a.name) == want_community && pred(&a.name.to_ascii_lowercase()))
-  };
-  match platform {
-    "macos" => filtered(&|n| n.ends_with(".app.tar.gz")).or_else(|| filtered(&|n| n.ends_with(".dmg"))),
-    "windows" => filtered(&|n| n.ends_with("-setup.exe")).or_else(|| filtered(&|n| n.ends_with(".exe"))),
-    "linux" => filtered(&|n| n.ends_with(".appimage")).or_else(|| filtered(&|n| n.ends_with(".deb"))),
-    "android" => filtered(&|n| n.ends_with("-release.apk")).or_else(|| filtered(&|n| n.ends_with(".apk"))),
-    "ios" => filtered(&|n| n.ends_with("-ios-unsigned.ipa")).or_else(|| filtered(&|n| n.ends_with(".ipa"))),
-    _ => None,
+  if want_community {
+    if let Some(exact) = fork_asset_for_platform(platform) {
+      if let Some(asset) = assets
+        .iter()
+        .find(|a| a.name.trim().eq_ignore_ascii_case(exact))
+      {
+        return Some(asset);
+      }
+    }
+    return assets.iter().find(|a| {
+      let lower = a.name.trim().to_ascii_lowercase();
+      is_community_asset_name(&lower) && asset_filename_matches_platform(platform, &lower)
+    });
   }
+  assets.iter().find(|a| {
+    let lower = a.name.trim().to_ascii_lowercase();
+    !is_community_asset_name(&lower) && asset_filename_matches_platform(platform, &lower)
+  })
 }
 
 fn extract_sha256_digest(raw: Option<&str>) -> Option<String> {
@@ -566,6 +652,81 @@ async fn enrich_update_result(
   res
 }
 
+fn select_manifest_asset<'a>(
+  platforms: &'a HashMap<String, LatestPlatformAsset>,
+  platform_key: &str,
+  edition: &str,
+) -> Option<&'a LatestPlatformAsset> {
+  platforms.get(platform_key).filter(|asset| {
+    let url_last = Url::parse(asset.url.trim())
+      .ok()
+      .and_then(|u| u.path_segments().and_then(|mut s| s.next_back().map(str::to_string)))
+      .unwrap_or_default();
+    let filename_ok = match asset.filename.as_deref() {
+      Some(name) if !name.trim().is_empty() => asset_filename_matches_platform(platform_key, name),
+      _ => true,
+    };
+    filename_ok
+      && asset_filename_matches_platform(platform_key, &url_last)
+      && is_asset_allowed_for_edition(edition, &asset.url, asset.filename.as_deref())
+  })
+}
+
+#[cfg(debug_assertions)]
+fn debug_update_fixture_paths(app: &AppHandle) -> Vec<std::path::PathBuf> {
+  use tauri::Manager;
+  let mut paths = Vec::new();
+  if let Ok(raw) = std::env::var("DIEHAO_UPDATE_FIXTURE") {
+    let trimmed = raw.trim();
+    if !trimmed.is_empty() {
+      paths.push(std::path::PathBuf::from(trimmed));
+    }
+  }
+  if let Ok(dir) = app.path().app_cache_dir() {
+    paths.push(dir.join("update-fixture.json"));
+  }
+  if let Ok(dir) = app.path().app_data_dir() {
+    paths.push(dir.join("update-fixture.json"));
+  }
+  if let Ok(dir) = app.path().app_local_data_dir() {
+    paths.push(dir.join("update-fixture.json"));
+  }
+  paths.push(std::env::temp_dir().join("update-fixture.json"));
+  paths
+}
+
+#[cfg(debug_assertions)]
+async fn load_debug_update_fixture(app: &AppHandle) -> Option<serde_json::Value> {
+  for path in debug_update_fixture_paths(app) {
+    if let Ok(text) = std::fs::read_to_string(&path) {
+      if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
+        return Some(val);
+      }
+    }
+  }
+  None
+}
+
+#[cfg(debug_assertions)]
+async fn apply_debug_update_fixture(
+  app: &AppHandle,
+  fixture: serde_json::Value,
+  current_version: &str,
+  platform_key: &str,
+) -> Result<UpdateCheckResult, String> {
+  if let Some(ms) = fixture.get("delayMs").and_then(|v| v.as_u64()) {
+    tokio::time::sleep(std::time::Duration::from_millis(ms.min(15_000))).await;
+  }
+  if let Some(err) = fixture.get("error").and_then(|v| v.as_str()) {
+    return Err(err.to_string());
+  }
+  let manifest_val = fixture.get("manifest").cloned().unwrap_or(fixture);
+  let manifest: LatestManifest =
+    serde_json::from_value(manifest_val).map_err(|e| format!("测试更新夹具解析失败: {e}"))?;
+  manifest_to_update_result(app, current_version, platform_key, manifest)
+    .ok_or_else(|| "测试更新夹具缺少当前平台可用资产".to_string())
+}
+
 fn manifest_to_update_result(
   _app: &AppHandle,
   current_version: &str,
@@ -583,10 +744,7 @@ fn manifest_to_update_result(
   if latest_version.is_empty() {
     return None;
   }
-  let asset = manifest
-    .platforms
-    .get(platform_key)
-    .filter(|a| is_asset_allowed_for_edition(edition, &a.url, a.filename.as_deref()));
+  let asset = select_manifest_asset(&manifest.platforms, platform_key, edition);
   let has_update = is_newer_version(current_version, &latest_version);
   Some(UpdateCheckResult {
     edition: edition.to_string(),
@@ -629,6 +787,11 @@ pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, Str
   let current_version = app.package_info().version.to_string();
   let platform_key = crate::platform::current_platform_name();
   let user_agent = format!("multi-agent-account-manager/{current_version}");
+
+  #[cfg(debug_assertions)]
+  if let Some(fixture) = load_debug_update_fixture(app).await {
+    return apply_debug_update_fixture(app, fixture, &current_version, platform_key).await;
+  }
 
   if want_community {
     if let Ok((200..=299, body)) =
@@ -1396,6 +1559,19 @@ pub async fn download_and_install_update(
       "更新包版本不匹配：当前为官方版，已阻止安装社区版安装包，请前往发布页下载官方版".to_string()
     });
   }
+  let platform_key = crate::platform::current_platform_name();
+  let url_filename = validated_url
+    .path_segments()
+    .and_then(|mut segments| segments.next_back())
+    .unwrap_or("");
+  if !asset_filename_matches_platform(platform_key, url_filename) {
+    return Err("更新包与当前设备平台不匹配，已阻止安装".to_string());
+  }
+  if let Some(fname) = req.filename.as_deref() {
+    if !fname.trim().is_empty() && !asset_filename_matches_platform(platform_key, fname) {
+      return Err("更新包与当前设备平台不匹配，已阻止安装".to_string());
+    }
+  }
   let _guard = UpdateLockGuard::try_acquire()?;
   let current_version = app.package_info().version.to_string();
   let user_agent = format!("multi-agent-account-manager/{current_version}");
@@ -1421,11 +1597,20 @@ pub async fn download_and_install_update(
 
   #[cfg(target_os = "ios")]
   {
-    let _ = (filename, user_agent);
+    let _ = user_agent;
+    let expected_sha = extract_sha256_digest(req.sha256.as_deref());
     crate::platform::mobile::open_external_url(app, validated_url.as_str()).await?;
+    let message = match expected_sha {
+      Some(sha) => format!(
+        "已在 Safari 打开新版 IPA 下载地址：{filename}（SHA-256: {sha}），下载后请核对校验值并通过自签工具覆盖安装"
+      ),
+      None => format!(
+        "已在 Safari 打开新版 IPA 下载地址：{filename}，下载后请通过自签工具覆盖安装"
+      ),
+    };
     Ok(InstallUpdateOutcome {
       status: "installer_launched".to_string(),
-      message: "已在 Safari 打开新版 IPA 下载地址，下载后请通过自签工具覆盖安装".to_string(),
+      message,
     })
   }
 
@@ -2127,115 +2312,192 @@ mod tests {
   }
 
   #[test]
-  fn select_github_asset_isolates_official_and_community() {
+  fn select_github_asset_prefers_sabercomo_t3_assets_and_never_picks_official() {
     let make = |name: &str| GithubAsset {
       name: name.to_string(),
-      browser_download_url: format!("https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/{name}"),
+      browser_download_url: format!(
+        "https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.19-redesign.1/{name}"
+      ),
       size: 100,
       digest: None,
     };
     let assets = vec![
-      make("account-manager-community-android-universal-release.apk"),
-      make("account-manager-community-macos-universal.app.tar.gz"),
-      make("account-manager-community-macos-universal.dmg"),
-      make("account-manager-community-windows-x64-setup.exe"),
-      make("community-linux-x64.AppImage"),
-      make("community-linux-x64.deb"),
+      make("account-manager-macos-universal.app.tar.gz"),
+      make("account-manager-windows-x64-setup.exe"),
       make("account-manager-android-universal-release.apk"),
+      make("account-manager-macos-t3-arm64.zip"),
+      make("account-manager-windows-t3-x64-setup.exe"),
+      make("account-manager-ios-unsigned.ipa"),
+      make("latest-community.json"),
+      make("SHA256SUMS-ios.txt"),
+    ];
+    assert_eq!(
+      select_github_asset(&assets, "macos", true).map(|a| a.name.as_str()),
+      Some("account-manager-macos-t3-arm64.zip")
+    );
+    assert_eq!(
+      select_github_asset(&assets, "windows", true).map(|a| a.name.as_str()),
+      Some("account-manager-windows-t3-x64-setup.exe")
+    );
+    assert_eq!(
+      select_github_asset(&assets, "ios", true).map(|a| a.name.as_str()),
+      Some("account-manager-ios-unsigned.ipa")
+    );
+    assert!(select_github_asset(&assets, "android", true).is_none());
+
+    let official_only = vec![
       make("account-manager-macos-universal.app.tar.gz"),
       make("account-manager-macos-universal.dmg"),
       make("account-manager-windows-x64-setup.exe"),
       make("account-manager-linux-x64.AppImage"),
-      make("account-manager-linux-x64.deb"),
+      make("account-manager-android-universal-release.apk"),
+    ];
+    assert!(select_github_asset(&official_only, "macos", true).is_none());
+    assert!(select_github_asset(&official_only, "windows", true).is_none());
+    assert!(select_github_asset(&official_only, "linux", true).is_none());
+
+    let legacy_community = vec![
+      make("account-manager-community-macos-universal.app.tar.gz"),
+      make("account-manager-community-windows-x64-setup.exe"),
     ];
     assert_eq!(
-      select_github_asset(&assets, "linux", false).map(|a| a.name.as_str()),
-      Some("account-manager-linux-x64.AppImage")
-    );
-    assert_eq!(
-      select_github_asset(&assets, "linux", true).map(|a| a.name.as_str()),
-      Some("community-linux-x64.AppImage")
-    );
-    assert_eq!(
-      select_github_asset(&assets, "windows", false).map(|a| a.name.as_str()),
-      Some("account-manager-windows-x64-setup.exe")
-    );
-    assert_eq!(
-      select_github_asset(&assets, "windows", true).map(|a| a.name.as_str()),
-      Some("account-manager-community-windows-x64-setup.exe")
-    );
-    assert_eq!(
-      select_github_asset(&assets, "macos", false).map(|a| a.name.as_str()),
-      Some("account-manager-macos-universal.app.tar.gz")
-    );
-    assert_eq!(
-      select_github_asset(&assets, "macos", true).map(|a| a.name.as_str()),
+      select_github_asset(&legacy_community, "macos", true).map(|a| a.name.as_str()),
       Some("account-manager-community-macos-universal.app.tar.gz")
     );
     assert_eq!(
-      select_github_asset(&assets, "android", false).map(|a| a.name.as_str()),
-      Some("account-manager-android-universal-release.apk")
-    );
-    assert_eq!(
-      select_github_asset(&assets, "android", true).map(|a| a.name.as_str()),
-      Some("account-manager-community-android-universal-release.apk")
+      select_github_asset(&legacy_community, "windows", true).map(|a| a.name.as_str()),
+      Some("account-manager-community-windows-x64-setup.exe")
     );
   }
 
   #[test]
-  fn edition_asset_guard_blocks_cross_edition_urls() {
-    assert!(!is_asset_allowed_for_edition(
-      "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.15/account-manager-community-windows-x64-setup.exe",
-      None
-    ));
-    assert!(!is_asset_allowed_for_edition(
-      "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16-community/community-windows-x64-setup.exe",
-      Some("community-windows-x64-setup.exe")
+  fn edition_asset_guard_only_allows_sabercomo_community_assets() {
+    let base = "https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.19-redesign.1";
+    assert!(is_asset_allowed_for_edition(
+      "community",
+      &format!("{base}/account-manager-macos-t3-arm64.zip"),
+      Some("account-manager-macos-t3-arm64.zip")
     ));
     assert!(is_asset_allowed_for_edition(
-      "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/account-manager-windows-x64-setup.exe",
+      "community",
+      &format!("{base}/account-manager-windows-t3-x64-setup.exe"),
+      Some("account-manager-windows-t3-x64-setup.exe")
+    ));
+    assert!(is_asset_allowed_for_edition(
+      "community",
+      &format!("{base}/account-manager-ios-unsigned.ipa"),
+      Some("account-manager-ios-unsigned.ipa")
+    ));
+    // Upstream repository assets are never trusted for the fork edition.
+    assert!(!is_asset_allowed_for_edition(
+      "community",
+      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.19/account-manager-ios-unsigned.ipa",
+      Some("account-manager-ios-unsigned.ipa")
+    ));
+    assert!(!is_asset_allowed_for_edition(
+      "community",
+      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.19/account-manager-windows-x64-setup.exe",
       Some("account-manager-windows-x64-setup.exe")
     ));
+    // Official asset names are rejected even on the fork repository.
     assert!(!is_asset_allowed_for_edition(
       "community",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/account-manager-windows-x64-setup.exe",
+      &format!("{base}/account-manager-macos-universal.app.tar.gz"),
+      Some("account-manager-macos-universal.app.tar.gz")
+    ));
+    assert!(!is_asset_allowed_for_edition(
+      "community",
+      &format!("{base}/account-manager-windows-x64-setup.exe"),
       Some("account-manager-windows-x64-setup.exe")
     ));
-    assert!(is_asset_allowed_for_edition(
-      "community",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16-community/community-windows-x64-setup.exe",
-      Some("community-windows-x64-setup.exe")
-    ));
+    // Official edition cannot consume fork community assets.
     assert!(!is_asset_allowed_for_edition(
       "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16-community/community-linux-x64.AppImage",
-      Some("community-linux-x64.AppImage")
-    ));
-    assert!(is_asset_allowed_for_edition(
-      "official",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/account-manager-linux-x64.AppImage",
-      Some("account-manager-linux-x64.AppImage")
-    ));
-    assert!(!is_asset_allowed_for_edition(
-      "community",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16/account-manager-linux-x64.AppImage",
-      Some("account-manager-linux-x64.AppImage")
-    ));
-    assert!(is_asset_allowed_for_edition(
-      "community",
-      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.16-community/community-linux-x64.AppImage",
-      Some("community-linux-x64.AppImage")
+      &format!("{base}/account-manager-macos-t3-arm64.zip"),
+      Some("account-manager-macos-t3-arm64.zip")
     ));
   }
 
   #[test]
-  fn clean_version_strips_community_tag_suffix() {
+  fn validate_download_url_rejects_upstream_repository_for_community() {
+    if !is_community_edition() {
+      return;
+    }
+    assert!(validate_download_url(
+      "https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.19-redesign.1/account-manager-ios-unsigned.ipa"
+    )
+    .is_ok());
+    assert!(validate_download_url(
+      "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.19/account-manager-ios-unsigned.ipa"
+    )
+    .is_err());
+    assert!(validate_download_url(
+      "http://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.19-redesign.1/account-manager-ios-unsigned.ipa"
+    )
+    .is_err());
+  }
+
+  #[test]
+  fn select_manifest_asset_matches_platform_strictly() {
+    let base = "https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.19-redesign.1";
+    let mut platforms = HashMap::new();
+    platforms.insert(
+      "macos".to_string(),
+      LatestPlatformAsset {
+        url: format!("{base}/account-manager-macos-t3-arm64.zip"),
+        sha256: Some("1".repeat(64)),
+        filename: Some("account-manager-macos-t3-arm64.zip".to_string()),
+        size: Some(100),
+      },
+    );
+    platforms.insert(
+      "windows".to_string(),
+      LatestPlatformAsset {
+        url: format!("{base}/account-manager-windows-t3-x64-setup.exe"),
+        sha256: Some("2".repeat(64)),
+        filename: Some("account-manager-windows-t3-x64-setup.exe".to_string()),
+        size: Some(200),
+      },
+    );
+    platforms.insert(
+      "ios".to_string(),
+      LatestPlatformAsset {
+        url: format!("{base}/account-manager-ios-unsigned.ipa"),
+        sha256: Some("3".repeat(64)),
+        filename: Some("account-manager-ios-unsigned.ipa".to_string()),
+        size: Some(300),
+      },
+    );
+    let ios = select_manifest_asset(&platforms, "ios", "community").expect("ios asset");
+    assert_eq!(ios.filename.as_deref(), Some("account-manager-ios-unsigned.ipa"));
+    assert_eq!(ios.sha256.as_deref(), Some("3333333333333333333333333333333333333333333333333333333333333333"));
+    assert_eq!(select_manifest_asset(&platforms, "macos", "community").map(|a| a.size), Some(Some(100)));
+    assert_eq!(select_manifest_asset(&platforms, "windows", "community").map(|a| a.size), Some(Some(200)));
+    assert!(select_manifest_asset(&platforms, "android", "community").is_none());
+    assert!(select_manifest_asset(&platforms, "ios", "official").is_none());
+
+    let mut mismatched = HashMap::new();
+    mismatched.insert(
+      "ios".to_string(),
+      LatestPlatformAsset {
+        url: format!("{base}/account-manager-macos-t3-arm64.zip"),
+        sha256: None,
+        filename: Some("account-manager-ios-unsigned.ipa".to_string()),
+        size: None,
+      },
+    );
+    assert!(select_manifest_asset(&mismatched, "ios", "community").is_none());
+  }
+
+  #[test]
+  fn clean_version_strips_community_and_redesign_tag_suffix() {
     assert_eq!(clean_version("v0.9.16-community"), "0.9.16");
     assert_eq!(clean_version("V0.9.16-COMMUNITY"), "0.9.16");
+    assert_eq!(clean_version("v0.9.19-redesign.1"), "0.9.19");
+    assert_eq!(clean_version("v0.9.19-redesign.12"), "0.9.19");
     assert!(is_newer_version("0.9.15", "v0.9.16-community"));
     assert!(!is_newer_version("0.9.16", "v0.9.16-community"));
+    assert!(is_newer_version("0.9.18", "v0.9.19-redesign.1"));
+    assert!(!is_newer_version("0.9.19", "v0.9.19-redesign.1"));
   }
 }

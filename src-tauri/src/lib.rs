@@ -3843,6 +3843,11 @@ async fn reset_site_adapter_overrides(
 }
 
 #[tauri::command]
+fn get_app_version(app: AppHandle) -> String {
+  app.package_info().version.to_string()
+}
+
+#[tauri::command]
 async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
   updater::check_for_updates(&app).await
 }
@@ -4808,6 +4813,7 @@ pub fn run() {
       get_site_adapters,
       save_site_adapter_overrides,
       reset_site_adapter_overrides,
+      get_app_version,
       check_for_updates,
       download_and_install_update,
       apply_frontend_hot_update,

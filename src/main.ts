@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
 import { renderStreamingMarkdownBlocks } from "./features/groupChat/streamMarkdown";
+import { renderReleaseNotesMarkdown } from "./features/update/releaseNotesMarkdown";
 import {
   formatIpPurityTierLabel,
   parseProxyGeo,
@@ -2777,7 +2778,10 @@ const ICON_PANEL_RIGHT_OPEN = `<svg width="15" height="15" viewBox="0 0 24 24" f
 const ICON_PANEL_RIGHT_CLOSE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="15" y1="3" x2="15" y2="21"/><polyline points="10 9 13 12 10 15"/></svg>`;
 const ICON_CHEVRON_DOWN = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
 const ICON_CHEVRON_RIGHT = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
-const PROJECT_GITHUB_URL = "https://github.com/ldjx7/multi-agent-account-manager";
+const PROJECT_GITHUB_URL = "https://github.com/sabercomo/multi-agent-account-manager";
+const UPSTREAM_PROJECT_GITHUB_URL = "https://github.com/ldjx7/multi-agent-account-manager";
+const PROJECT_GITHUB_LABEL = "github.com/sabercomo/multi-agent-account-manager";
+const UPSTREAM_GITHUB_LABEL = "github.com/ldjx7/multi-agent-account-manager";
 const ICON_GITHUB = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>`;
 const ICON_WIN_MIN = `<svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.4"><line x1="2" y1="6" x2="10" y2="6"/></svg>`;
 const ICON_WIN_MAX = `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7" rx="0.8"/></svg>`;
@@ -5347,6 +5351,12 @@ const updateState: {
   lastCheckedAt: 0,
   lastFailedAt: 0,
 };
+
+let localAppVersion = "";
+
+function getDisplayAppVersion(): string {
+  return localAppVersion || updateState.result?.currentVersion || "";
+}
 
 const scrollOffsets: Record<string, number> = {};
 
@@ -12906,7 +12916,7 @@ function currentProvider(state: ManagerSnapshot): ProviderInfo {
 
 function renderUpdateModal(): string {
   const res = updateState.result;
-  const curVer = res ? res.currentVersion : "...";
+  const curVer = getDisplayAppVersion() || res?.currentVersion || "...";
   const hasUpdate = Boolean(res?.hasUpdate);
   const title = hasUpdate
     ? t("发现新版本 v{0}", escapeHtml(res!.latestVersion))
@@ -12970,12 +12980,12 @@ function renderUpdateModal(): string {
   } else if (res) {
     const noteText = res.releaseNotes.trim();
     if (hasUpdate) {
-      bodyHtml += `<div class="update-notes">${escapeHtml(noteText || t("包含稳定性改进与问题修复。"))}</div>`;
+      bodyHtml += `<div class="update-notes release-notes-md">${noteText ? renderReleaseNotesMarkdown(noteText) : escapeHtml(t("包含稳定性改进与问题修复。"))}</div>`;
       if (!res.downloadUrl) {
         bodyHtml += `<div class="modal-desc">${tHtml("当前发布尚未包含本平台自动安装包，请点击「发布页」手动下载。")}</div>`;
       }
     } else {
-      bodyHtml += `<div class="modal-desc">${escapeHtml(noteText || t("当前已是最新版本。"))}</div>`;
+      bodyHtml += `<div class="modal-desc release-notes-md">${noteText ? renderReleaseNotesMarkdown(noteText) : escapeHtml(t("当前已是最新版本。"))}</div>`;
     }
   }
 
@@ -13114,6 +13124,37 @@ function renderUpdateModal(): string {
             </div>
 
             ${
+              res && (res.filename || res.sha256)
+                ? `<div class="ios-section">
+                    <div class="ios-section-header"><span>${tHtml("安装包与校验")}</span></div>
+                    <div class="ios-group">
+                      <div class="ios-row static no-icon">
+                        <div class="ios-row-body"><div class="ios-row-title">${tHtml("发布通道")}</div></div>
+                        <span class="ios-row-detail">${escapeHtml(inferCurrentEdition(res) === "community" ? t("社区开源版") : t("官方版"))}</span>
+                      </div>
+                      ${
+                        res.filename
+                          ? `<div class="ios-row static no-icon">
+                              <div class="ios-row-body"><div class="ios-row-title">${tHtml("安装包")}</div></div>
+                              <span class="ios-row-detail tnum">${escapeHtml(res.filename)}</span>
+                            </div>`
+                          : ""
+                      }
+                      ${
+                        res.sha256
+                          ? `<div class="ios-update-sha-row">
+                              <div class="ios-update-sha-label">SHA-256</div>
+                              <code class="ios-update-sha-value">${escapeHtml(res.sha256)}</code>
+                              <div class="ios-update-sha-hint">${tHtml("下载后请核对安装包 SHA-256 与上方值一致")}</div>
+                            </div>`
+                          : ""
+                      }
+                    </div>
+                  </div>`
+                : ""
+            }
+
+            ${
               res?.hotUpdateAvailable && !res.forceUpdateRequired && res.hotUpdateVersion
                 ? `<div class="ios-section">
                     <div class="ios-section-header"><span>${tHtml("增量热更新")}</span></div>
@@ -13140,7 +13181,7 @@ function renderUpdateModal(): string {
                   ? `<div class="ios-section">
                       <div class="ios-section-header"><span>${tHtml("更新说明")}</span></div>
                       <div class="ios-group">
-                        <div class="ios-update-notes-body">${escapeHtml(noteText || (hasUpdate ? t("包含稳定性改进与问题修复。") : t("当前已是最新版本。")))}</div>
+                        <div class="ios-update-notes-body release-notes-md">${noteText ? renderReleaseNotesMarkdown(noteText) : escapeHtml(hasUpdate ? t("包含稳定性改进与问题修复。") : t("当前已是最新版本。"))}</div>
                         ${hasUpdate && !res.downloadUrl ? `<div class="ios-update-notes-sub">${tHtml("当前发布尚未包含本平台自动安装包，请点击「发布页」手动下载。")}</div>` : ""}
                       </div>
                     </div>`
@@ -13185,7 +13226,17 @@ function renderUpdateModal(): string {
                     : ""
                 }
                 <button id="update-github-btn" class="ios-row no-icon" type="button">
-                  <span class="ios-row-body"><span class="ios-row-title">GitHub</span></span>
+                  <span class="ios-row-body">
+                    <span class="ios-row-title">GitHub</span>
+                    <span class="ios-row-sub">${PROJECT_GITHUB_LABEL}</span>
+                  </span>
+                  ${IOS_ICONS.chevron}
+                </button>
+                <button id="update-upstream-github-btn" class="ios-row no-icon" type="button">
+                  <span class="ios-row-body">
+                    <span class="ios-row-title">${tHtml("上游项目")}</span>
+                    <span class="ios-row-sub">${UPSTREAM_GITHUB_LABEL}</span>
+                  </span>
                   ${IOS_ICONS.chevron}
                 </button>
               </div>
@@ -22088,7 +22139,7 @@ function renderIosSharedIpBanner(state: ManagerSnapshot): string {
 }
 
 function renderIosAboutPage(state: ManagerSnapshot): string {
-  const curVer = updateState.result?.currentVersion || "0.9.17";
+  const curVer = getDisplayAppVersion();
   const hasUpdate = Boolean(updateState.result?.hasUpdate);
   const isOfficial = Boolean(state.cloudAccount?.loggedIn && state.cloudAccount.isOfficial);
   return `
@@ -22116,7 +22167,14 @@ function renderIosAboutPage(state: ManagerSnapshot): string {
             <button id="github-btn" class="ios-row no-icon" type="button">
               <span class="ios-row-body">
                 <span class="ios-row-title">GitHub</span>
-                <span class="ios-row-sub">github.com/ldjx7/multi-agent-account-manager</span>
+                <span class="ios-row-sub">${PROJECT_GITHUB_LABEL}</span>
+              </span>
+              ${IOS_ICONS.chevron}
+            </button>
+            <button id="upstream-github-btn" class="ios-row no-icon" type="button">
+              <span class="ios-row-body">
+                <span class="ios-row-title">${tHtml("上游项目")}</span>
+                <span class="ios-row-sub">${UPSTREAM_GITHUB_LABEL}</span>
               </span>
               ${IOS_ICONS.chevron}
             </button>
@@ -23190,7 +23248,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
       0
     );
     const annCount = (welfareState.announcements?.items ?? []).length;
-    const curVer = updateState.result?.currentVersion || "0.9.17";
+    const curVer = getDisplayAppVersion();
     const themeTxt =
       themeMode === "dark" ? t("深色") : themeMode === "light" ? t("浅色") : t("跟随系统");
     const enabledProvsAll = state.providers.filter((p) => p.enabled);
@@ -23743,7 +23801,15 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             <span class="me-cell-icon">${ICON_GITHUB}</span>
             <span class="me-cell-main">
               <span class="me-cell-label">GitHub</span>
-              <span class="me-cell-sub">github.com/ldjx7/multi-agent-account-manager</span>
+              <span class="me-cell-sub">${PROJECT_GITHUB_LABEL}</span>
+            </span>
+            <span class="me-cell-arrow">›</span>
+          </button>
+          <button id="upstream-github-btn" class="me-cell" type="button">
+            <span class="me-cell-icon">${ICON_GITHUB}</span>
+            <span class="me-cell-main">
+              <span class="me-cell-label">${tHtml("上游项目")}</span>
+              <span class="me-cell-sub">${UPSTREAM_GITHUB_LABEL}</span>
             </span>
             <span class="me-cell-arrow">›</span>
           </button>
@@ -33255,6 +33321,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     void invoke("open_external_url", { url: PROJECT_GITHUB_URL }).catch(() => {});
   });
 
+  document.querySelector("#upstream-github-btn")?.addEventListener("click", () => {
+    void invoke("open_external_url", { url: UPSTREAM_PROJECT_GITHUB_URL }).catch(() => {});
+  });
+
   document.querySelector("#settings-github-btn")?.addEventListener("click", () => {
     void invoke("open_external_url", { url: PROJECT_GITHUB_URL }).catch(() => {});
   });
@@ -33271,6 +33341,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector("#update-github-btn")?.addEventListener("click", () => {
     void invoke("open_external_url", { url: PROJECT_GITHUB_URL }).catch(() => {});
+  });
+
+  document.querySelector("#update-upstream-github-btn")?.addEventListener("click", () => {
+    void invoke("open_external_url", { url: UPSTREAM_PROJECT_GITHUB_URL }).catch(() => {});
   });
 
   document.querySelector("#topbar-thanks-btn")?.addEventListener("click", () => {
@@ -46741,11 +46815,18 @@ async function bootstrap(): Promise<void> {
   });
 
   try {
-    snapshot = await withBootTimeout(
-      invoke<ManagerSnapshot>("get_manager_state"),
-      12000,
-      "get_manager_state"
-    );
+    const [loadedSnapshot, loadedVersion] = await Promise.all([
+      withBootTimeout(
+        invoke<ManagerSnapshot>("get_manager_state"),
+        12000,
+        "get_manager_state"
+      ),
+      withBootTimeout(invoke<string>("get_app_version"), 4000, "get_app_version").catch(() => ""),
+    ]);
+    snapshot = loadedSnapshot;
+    if (typeof loadedVersion === "string" && loadedVersion.trim()) {
+      localAppVersion = loadedVersion.trim();
+    }
   } catch (error) {
     renderFatalBootstrapError(error);
     return;
