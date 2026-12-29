@@ -1003,6 +1003,8 @@ async fn download_to_updates_cache(
   use std::io::Write;
   use tauri::Manager;
 
+  ensure_t3_asset_sha256(url, Some(filename), expected_sha256)?;
+
   let cache_root = app
     .path()
     .app_cache_dir()
@@ -1125,6 +1127,24 @@ fn verify_download_sha256(actual_hex: &str, expected_raw: Option<&str>) -> Resul
     }
   } else {
     Ok(())
+  }
+}
+
+/// Unified T3 release packages (sabercomo fork) must always carry a valid
+/// 64-hex SHA-256 before download/install. Upstream edition assets keep the
+/// original upstream behavior where a missing digest is tolerated.
+fn ensure_t3_asset_sha256(
+  url: &str,
+  filename: Option<&str>,
+  sha256: Option<&str>,
+) -> Result<(), String> {
+  if !is_t3_asset_reference(url, filename) {
+    return Ok(());
+  }
+  if extract_sha256_digest(sha256).is_some() {
+    Ok(())
+  } else {
+    Err("更新包缺少有效的 SHA-256 校验值，已拒绝下载安装".to_string())
   }
 }
 
@@ -1534,6 +1554,11 @@ pub async fn download_and_install_update(
   ) {
     return Err("更新包与当前平台不匹配，已阻止安装".to_string());
   }
+  ensure_t3_asset_sha256(
+    validated_url.as_str(),
+    req.filename.as_deref(),
+    req.sha256.as_deref(),
+  )?;
   let _guard = UpdateLockGuard::try_acquire()?;
   let current_version = app.package_info().version.to_string();
   let user_agent = format!("multi-agent-account-manager/{current_version}");
@@ -2551,5 +2576,39 @@ mod tests {
     assert!(verify_download_sha256(good, Some(&format!("sha256:{good}"))).is_ok());
     assert!(verify_download_sha256(good, Some(&"f".repeat(64))).is_err());
     assert!(verify_download_sha256(good, None).is_ok());
+  }
+
+  #[test]
+  fn t3_asset_requires_valid_sha256_while_upstream_allows_missing() {
+    let good = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let mac = "https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.20-redesign.1/account-manager-macos-t3-arm64.zip";
+    let win = "https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.20-redesign.1/account-manager-windows-t3-x64-setup.exe";
+    let ios = "https://github.com/sabercomo/multi-agent-account-manager/releases/download/v0.9.20-redesign.1/account-manager-ios-unsigned.ipa";
+
+    assert!(ensure_t3_asset_sha256(mac, Some("account-manager-macos-t3-arm64.zip"), Some(good)).is_ok());
+    assert!(ensure_t3_asset_sha256(win, Some("account-manager-windows-t3-x64-setup.exe"), Some(&format!("sha256:{good}"))).is_ok());
+    assert!(ensure_t3_asset_sha256(ios, Some("account-manager-ios-unsigned.ipa"), Some(good)).is_ok());
+
+    for (url, filename) in [
+      (mac, Some("account-manager-macos-t3-arm64.zip")),
+      (win, Some("account-manager-windows-t3-x64-setup.exe")),
+      (ios, Some("account-manager-ios-unsigned.ipa")),
+    ] {
+      assert!(ensure_t3_asset_sha256(url, filename, None).is_err());
+      assert!(ensure_t3_asset_sha256(url, filename, Some("")).is_err());
+      assert!(ensure_t3_asset_sha256(url, filename, Some("   ")).is_err());
+      assert!(ensure_t3_asset_sha256(url, filename, Some(&"a".repeat(63))).is_err());
+      assert!(ensure_t3_asset_sha256(url, filename, Some(&"g".repeat(64))).is_err());
+    }
+
+    // Upstream non-T3 assets keep the original behavior (missing digest allowed).
+    let upstream_zip = "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.20/account-manager-macos-universal.app.tar.gz";
+    let upstream_community = "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.20-community/account-manager-community-windows-x64-setup.exe";
+    assert!(ensure_t3_asset_sha256(upstream_zip, Some("account-manager-macos-universal.app.tar.gz"), None).is_ok());
+    assert!(ensure_t3_asset_sha256(upstream_community, Some("account-manager-community-windows-x64-setup.exe"), None).is_ok());
+
+    // A T3 filename masquerading under the upstream repo is still held to the sha requirement.
+    let ldjx7_t3_name = "https://github.com/ldjx7/multi-agent-account-manager/releases/download/v0.9.20/account-manager-macos-t3-arm64.zip";
+    assert!(ensure_t3_asset_sha256(ldjx7_t3_name, Some("account-manager-macos-t3-arm64.zip"), None).is_err());
   }
 }

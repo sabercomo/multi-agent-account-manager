@@ -4,6 +4,21 @@
 // drives the actual rendered UI (no mocked IPC, no fake data).
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+function resolveExpectedVersion() {
+  const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(repoRoot, rel), "utf8"));
+  const pkg = readJson("package.json");
+  if (typeof pkg?.version === "string" && pkg.version.trim()) return pkg.version.trim();
+  const tauri = readJson("src-tauri/tauri.conf.json");
+  if (typeof tauri?.version === "string" && tauri.version.trim()) return tauri.version.trim();
+  throw new Error("Unable to resolve app version from package.json or src-tauri/tauri.conf.json");
+}
+
+const expectedVersion = resolveExpectedVersion();
+const containsVersion = (text) => String(text || "").includes(expectedVersion);
 
 const outDir = path.resolve(process.argv[2] || "smoke-output");
 fs.mkdirSync(outDir, { recursive: true });
@@ -164,6 +179,7 @@ async function screenshot(cdp, name) {
 async function main() {
   const target = await findTarget();
   log("CDP target:", target.url);
+  log("expected app version:", expectedVersion);
   const cdp = new Cdp(target.webSocketDebuggerUrl);
   await cdp.connect();
   await cdp.send("Runtime.enable");
@@ -255,7 +271,7 @@ async function main() {
     const versionNote = await cdp.eval(
       `document.querySelector(".settings-version-note")?.textContent?.trim() || ""`
     );
-    record("settings-version-0.9.19", /0\.9\.19/.test(versionNote), versionNote);
+    record(`settings-version-${expectedVersion}`, containsVersion(versionNote), versionNote);
     await screenshot(cdp, "04-settings-general.png");
 
     await clickVisible(cdp, '[data-settings-tab="network"]');
@@ -276,7 +292,7 @@ async function main() {
     const updateVersion = await cdp.eval(
       `document.querySelector(".update-version-row")?.textContent?.trim() || ""`
     );
-    record("update-modal-version-0.9.19", /0\.9\.19/.test(updateVersion), updateVersion);
+    record(`update-modal-version-${expectedVersion}`, containsVersion(updateVersion), updateVersion);
     const updateRepo = await cdp.eval(
       `document.querySelector(".update-repo-sub")?.textContent?.trim() || ""`
     );
@@ -297,7 +313,7 @@ async function main() {
       };
     })()`);
     log("update modal after check:", JSON.stringify(updateStateText).slice(0, 500));
-    record("update-modal-0.9.19-after-check", /0\.9\.19/.test(updateStateText.text));
+    record(`update-modal-${expectedVersion}-after-check`, containsVersion(updateStateText.text));
     await screenshot(cdp, "06-update-modal.png");
     if (await cdp.eval(`Boolean(document.querySelector("#modal-cancel-btn"))`)) {
       await clickVisible(cdp, "#modal-cancel-btn");
