@@ -29,6 +29,12 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
   private weak var overlay: Passthrough?
   private var requestedVisible = false
   private var keyboardVisible = false
+  private var notice: ManagerNotice?
+  private var noticeInset: CGFloat = 0
+  private var noticeAtTop = false
+  private var interactivePopProgress: CGFloat?
+  private var activeVisibilityAnimator: UIViewPropertyAnimator?
+  private var visibilityAnimSeq: UInt64 = 0
   private var lastLayout: String?
   private var observers: [NSObjectProtocol] = []
 
@@ -58,37 +64,95 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     }
   }
 
+  private static func keyboardAnimationTiming(from userInfo: [AnyHashable: Any]?) -> (durationMs: Int, curve: Int) {
+    let rawDuration = (userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0
+    let durationMs = max(0, Int((rawDuration * 1000.0).rounded()))
+    let curve = (userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 7
+    return (durationMs, curve)
+  }
+
+  private static func reduceTransparencyScript() -> String {
+    let enabled = UIAccessibility.isReduceTransparencyEnabled
+    return "document.documentElement.dataset.reduceTransparency = '\(enabled ? "true" : "false")';"
+  }
+
   func attach(_ view: WKWebView) {
     if webView === view { return }
     detach()
     webView = view
+    view.scrollView.keyboardDismissMode = .interactive
     view.configuration.userContentController.add(WeakHandler(self), name: Self.handler)
+    let reduceTransparencyJs = Self.reduceTransparencyScript()
+    view.configuration.userContentController.addUserScript(
+      WKUserScript(source: reduceTransparencyJs, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    )
+    view.evaluateJavaScript(reduceTransparencyJs, completionHandler: nil)
+    let resetScrollOffset = { [weak view] in
+      guard let view else { return }
+      if view.scrollView.contentOffset != .zero {
+        view.scrollView.setContentOffset(.zero, animated: false)
+      }
+    }
     let center = NotificationCenter.default
-    observers.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
-      self?.keyboardVisible = true
-      self?.applyVisibility()
+    observers.append(center.addObserver(
+      forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      guard let view = self?.webView else { return }
+      view.evaluateJavaScript(Self.reduceTransparencyScript(), completionHandler: nil)
     })
-    observers.append(center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+    for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidShowNotification] {
+      observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+        guard let view = self?.webView, let window = view.window,
+              let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        resetScrollOffset()
+        let rect = view.convert(frame, from: window.screen.coordinateSpace)
+        let top = rect.maxY >= view.bounds.maxY - 1 && rect.intersects(view.bounds) ? max(0, rect.minY) : 0
+        let timing = name == UIResponder.keyboardDidShowNotification
+          ? (durationMs: 0, curve: 7)
+          : Self.keyboardAnimationTiming(from: note.userInfo)
+        view.evaluateJavaScript("window.__maamNativeKeyboardTop?.(\(Int(top.rounded())),\(timing.durationMs),\(timing.curve))")
+      })
+    }
+    observers.append(center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+      resetScrollOffset()
+      DispatchQueue.main.async(execute: resetScrollOffset)
+      self?.keyboardVisible = true
+      self?.interactivePopProgress = nil
+      self?.applyVisibility(animated: false)
+    })
+    observers.append(center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] note in
+      resetScrollOffset()
       self?.keyboardVisible = false
-      self?.applyVisibility()
+      let timing = Self.keyboardAnimationTiming(from: note.userInfo)
+      self?.webView?.evaluateJavaScript("window.__maamNativeKeyboardTop?.(0,\(timing.durationMs),\(timing.curve))")
+      self?.applyVisibility(animated: false)
     })
   }
 
   deinit { detach() }
 
   private func detach() {
+    activeVisibilityAnimator?.stopAnimation(true)
+    activeVisibilityAnimator = nil
     webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handler)
     observers.forEach { NotificationCenter.default.removeObserver($0) }
     observers.removeAll()
     controller?.willMove(toParent: nil)
     controller?.view.removeFromSuperview()
     controller?.removeFromParent()
+    notice?.removeFromSuperview()
+    notice = nil
+    noticeInset = 0
+    noticeAtTop = false
     overlay?.removeFromSuperview()
     controller = nil
     overlay = nil
     lastLayout = nil
     requestedVisible = false
     keyboardVisible = false
+    interactivePopProgress = nil
   }
 
   private static func defaultSymbol(for id: String) -> String {
@@ -248,15 +312,217 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
       (["http", "https"].contains(origin.protocol) && origin.host == "tauri.localhost")
   }
 
+  private func triggerHaptic(_ style: String) {
+    switch style {
+    case "selection":
+      let gen = UISelectionFeedbackGenerator()
+      gen.prepare()
+      gen.selectionChanged()
+    case "medium":
+      let gen = UIImpactFeedbackGenerator(style: .medium)
+      gen.prepare()
+      gen.impactOccurred()
+    default:
+      let gen = UIImpactFeedbackGenerator(style: .light)
+      gen.prepare()
+      gen.impactOccurred()
+    }
+  }
+
+  private func stopVisibilityAnimator(preservePresentation: Bool = false) {
+    guard let animator = activeVisibilityAnimator else { return }
+    let tabBar = controller?.tabBar
+    let liveTransform = preservePresentation ? tabBar?.layer.presentation()?.affineTransform() : nil
+    let liveAlpha = preservePresentation ? tabBar?.layer.presentation()?.opacity : nil
+    activeVisibilityAnimator = nil
+    animator.stopAnimation(true)
+    if let tabBar {
+      if let liveTransform { tabBar.transform = liveTransform }
+      if let liveAlpha { tabBar.alpha = CGFloat(liveAlpha) }
+    }
+  }
+
+  private func applyInteractivePopProgress(_ rawProgress: CGFloat?) {
+    guard let overlay, let tabs = controller else { return }
+    if keyboardVisible {
+      interactivePopProgress = nil
+      return
+    }
+    guard let rawProgress else {
+      let hadInteractive = interactivePopProgress != nil
+      interactivePopProgress = nil
+      stopVisibilityAnimator()
+      overlay.layer.mask = nil
+      overlay.isUserInteractionEnabled = true
+      if hadInteractive {
+        applyVisibility(animated: false, usePushSlide: false, forceReport: false)
+      }
+      return
+    }
+    let p = max(0, min(1, rawProgress))
+    interactivePopProgress = p
+    visibilityAnimSeq &+= 1
+    stopVisibilityAnimator()
+    tabs.tabBar.layer.removeAllAnimations()
+    overlay.layer.mask = nil
+    overlay.clipsToBounds = false
+    overlay.isUserInteractionEnabled = false
+    if p <= 0.002 && !requestedVisible {
+      overlay.isHidden = true
+      tabs.tabBar.alpha = 1
+      tabs.tabBar.transform = .identity
+      return
+    }
+    if overlay.isHidden {
+      overlay.isHidden = false
+      overlay.superview?.bringSubviewToFront(overlay)
+      if let notice, !notice.isHidden {
+        notice.superview?.bringSubviewToFront(notice)
+      }
+    }
+    let width = max(1, overlay.bounds.width)
+    if AppMotionSettings.isReduced {
+      tabs.tabBar.transform = .identity
+      tabs.tabBar.alpha = p
+    } else {
+      // Translate tabBar so its right edge stays flush with the swiped pushed page
+      // (x = width * p), avoiding CALayer.mask offscreen rendering over Liquid Glass.
+      let dx = -width * (1 - p)
+      tabs.tabBar.transform = CGAffineTransform(translationX: dx, y: 0)
+      tabs.tabBar.alpha = max(0, min(1, 0.35 + 0.65 * p))
+    }
+  }
+
+  private func resolveAlertPresenter() -> UIViewController? {
+    var host = controller?.parent
+    if host == nil, let view = webView {
+      var responder: UIResponder? = view.superview
+      while let item = responder {
+        if let vc = item as? UIViewController { host = vc; break }
+        responder = item.next
+      }
+    }
+    guard var presenter = host else { return nil }
+    while let next = presenter.presentedViewController, !next.isBeingDismissed {
+      presenter = next
+    }
+    return presenter
+  }
+
+  private static func jsQuoted(_ raw: String) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: [raw]),
+          let arrayText = String(data: data, encoding: .utf8),
+          arrayText.count >= 2 else {
+      return "\"\""
+    }
+    return String(arrayText.dropFirst().dropLast())
+  }
+
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-    guard isLocalManager(message), let state = message.body as? [String: Any],
-          let route = state["route"] as? String,
+    guard isLocalManager(message), let state = message.body as? [String: Any] else { return }
+    if let action = state["action"] as? String {
+      if action == "reduceMotion" {
+        AppMotionSettings.reduceMotion = state["enabled"] as? Bool ?? false
+        return
+      }
+      if action == "alert", let sequence = state["sequence"] as? Int,
+         let title = state["title"] as? String,
+         let rawActions = state["actions"] as? [[String: Any]],
+         let presenter = resolveAlertPresenter() {
+        let body = state["body"] as? String ?? ""
+        let isSheet = (state["style"] as? String) == "actionSheet"
+        let alert = UIAlertController(
+          title: title.isEmpty ? nil : title,
+          message: body.isEmpty ? nil : body,
+          preferredStyle: isSheet ? .actionSheet : .alert
+        )
+        let reply: (String) -> Void = { [weak self] actionId in
+          let quoted = Self.jsQuoted(actionId)
+          self?.webView?.evaluateJavaScript("window.__maamNativeAlertResult?.(\(sequence),\(quoted))")
+        }
+        for item in rawActions {
+          guard let id = item["id"] as? String, let label = item["title"] as? String, !label.isEmpty else { continue }
+          let kind = item["style"] as? String ?? "default"
+          let actionStyle: UIAlertAction.Style = kind == "destructive" ? .destructive : (kind == "cancel" ? .cancel : .default)
+          let uiAction = UIAlertAction(title: label, style: actionStyle) { _ in reply(id) }
+          if let enabled = item["enabled"] as? Bool { uiAction.isEnabled = enabled }
+          alert.addAction(uiAction)
+        }
+        if isSheet, let pop = alert.popoverPresentationController {
+          pop.sourceView = presenter.view
+          pop.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.maxY - 24, width: 1, height: 1)
+          pop.permittedArrowDirections = []
+        }
+        presenter.present(alert, animated: true)
+        return
+      }
+      if action == "announcement", let sequence = state["sequence"] as? Int,
+         let title = state["title"] as? String, let body = state["body"] as? String,
+         let dismiss = state["dismissTitle"] as? String, let presenter = resolveAlertPresenter() {
+        let alert = UIAlertController(title: title, message: body.isEmpty ? nil : body, preferredStyle: .alert)
+        let reply: (Bool) -> Void = { [weak self] selected in
+          self?.webView?.evaluateJavaScript("window.__maamAlertResult?.(\(sequence),\(selected))")
+        }
+        let button = state["actionTitle"] as? String ?? ""
+        if !button.isEmpty {
+          alert.addAction(UIAlertAction(title: button, style: .default) { _ in reply(true) })
+        }
+        alert.addAction(UIAlertAction(title: dismiss, style: button.isEmpty ? .default : .cancel) { _ in reply(false) })
+        presenter.present(alert, animated: true)
+        return
+      }
+      if action == "noticeInset", let inset = state["inset"] as? NSNumber {
+        noticeInset = max(0, min(CGFloat(inset.doubleValue), (webView?.bounds.height ?? 0) / 2))
+        if let atTop = state["atTop"] as? Bool {
+          noticeAtTop = atTop
+        }
+        reportLayout()
+        return
+      }
+      if action == "notice", let text = state["text"] as? String,
+         let sequence = state["sequence"] as? Int, let container = webView?.superview {
+        if let atTop = state["atTop"] as? Bool {
+          noticeAtTop = atTop
+        }
+        if text.isEmpty {
+          notice?.hide()
+        } else {
+          if notice == nil { notice = ManagerNotice(container: container) }
+          reportLayout()
+          notice?.show(text: text, warning: state["warning"] as? Bool ?? false,
+                       english: state["english"] as? Bool ?? false,
+                       actionTitle: state["actionTitle"] as? String ?? "") { [weak self] selected in
+            self?.webView?.evaluateJavaScript("window.__maamDismissNotice?.(\(sequence),\(selected))")
+          }
+        }
+        return
+      }
+      if action == "popProgress" {
+        if let num = state["progress"] as? NSNumber {
+          applyInteractivePopProgress(CGFloat(num.doubleValue))
+        } else {
+          applyInteractivePopProgress(nil)
+        }
+        return
+      }
+      if action == "haptic" {
+        triggerHaptic(state["style"] as? String ?? "light")
+        return
+      }
+    }
+    guard let route = state["route"] as? String,
           let visible = state["visible"] as? Bool else { return }
+    if let rm = state["reduceMotion"] as? Bool {
+      AppMotionSettings.reduceMotion = rm
+    }
+    let transition = state["transition"] as? String ?? "push"
     let english = state["english"] as? Bool ?? false
     let dark = state["dark"] as? Bool ?? false
     let specs = parseSpecs(from: state, english: english)
     let nextIds = specs.map(\.id)
     let selectedIndex = nextIds.firstIndex(of: route) ?? 0
+    let wasInstalled = controller != nil
+    let prevVisible = requestedVisible
     guard let tabs = install(specs: specs, selectedIndex: selectedIndex, dark: dark) else { return }
     requestedVisible = visible
 
@@ -276,28 +542,169 @@ final class NativeManagerTabBar: NSObject, WKScriptMessageHandler, UITabBarContr
     if tabs.overrideUserInterfaceStyle != style { tabs.overrideUserInterfaceStyle = style }
     let clampedIndex = max(0, min(selectedIndex, max(0, nextIds.count - 1)))
     if tabs.selectedIndex != clampedIndex { tabs.selectedIndex = clampedIndex }
-    applyVisibility(forceReport: true)
+    let cameFromInteractive = interactivePopProgress != nil
+    interactivePopProgress = nil
+    if wasInstalled && !cameFromInteractive && prevVisible == visible {
+      reportLayout(force: state["needsAck"] as? Bool == true)
+    } else {
+      let shouldAnimate = wasInstalled && !keyboardVisible && !cameFromInteractive && transition != "none"
+      applyVisibility(animated: shouldAnimate, usePushSlide: transition == "push", forceReport: true)
+    }
   }
 
-  private func applyVisibility(forceReport: Bool = false) {
+  private func applyVisibility(animated: Bool = false, usePushSlide: Bool = true, forceReport: Bool = false) {
     guard let overlay, let tabs = controller else { return }
-    overlay.isHidden = !requestedVisible || keyboardVisible
-    overlay.superview?.bringSubviewToFront(overlay)
-    if !overlay.isHidden {
-      overlay.superview?.layoutIfNeeded()
-      tabs.view.layoutIfNeeded()
+    let shouldShow = requestedVisible && !keyboardVisible
+    visibilityAnimSeq &+= 1
+    let seq = visibilityAnimSeq
+    stopVisibilityAnimator(preservePresentation: animated)
+    overlay.layer.mask = nil
+    overlay.clipsToBounds = false
+    if !animated { tabs.tabBar.layer.removeAllAnimations() }
+    overlay.isUserInteractionEnabled = shouldShow
+
+    if !animated {
+      overlay.isHidden = !shouldShow
+      tabs.tabBar.alpha = 1
+      tabs.tabBar.transform = .identity
+      if shouldShow {
+        overlay.superview?.bringSubviewToFront(overlay)
+        if overlay.bounds.isEmpty || tabs.tabBar.bounds.isEmpty {
+          overlay.superview?.layoutIfNeeded()
+          tabs.view.layoutIfNeeded()
+        }
+      }
+      reportLayout(force: forceReport)
+      return
     }
-    reportLayout(force: forceReport)
+
+    let reduceMotion = AppMotionSettings.isReduced
+    let slide = usePushSlide && !reduceMotion
+    let width = max(1, overlay.bounds.width)
+    if shouldShow {
+      let wasHidden = overlay.isHidden
+      overlay.isHidden = false
+      overlay.superview?.bringSubviewToFront(overlay)
+      if overlay.bounds.isEmpty || tabs.tabBar.bounds.isEmpty {
+        overlay.superview?.layoutIfNeeded()
+        tabs.view.layoutIfNeeded()
+      }
+      reportLayout(force: forceReport)
+      if slide {
+        if !wasHidden && (tabs.tabBar.alpha < 0.99 || tabs.tabBar.transform != .identity) {
+          // Continue smoothly from current presentation state
+        } else {
+          tabs.tabBar.alpha = 0.35
+          tabs.tabBar.transform = CGAffineTransform(translationX: -width, y: 0)
+        }
+        let animator = UIViewPropertyAnimator(
+          duration: 0.28,
+          controlPoint1: CGPoint(x: 0.32, y: 0.72),
+          controlPoint2: CGPoint(x: 0, y: 1)
+        )
+        animator.isUserInteractionEnabled = true
+        animator.addAnimations {
+          tabs.tabBar.alpha = 1
+          tabs.tabBar.transform = .identity
+        }
+        animator.addCompletion { [weak self] _ in
+          guard let self, self.visibilityAnimSeq == seq else { return }
+          self.activeVisibilityAnimator = nil
+        }
+        activeVisibilityAnimator = animator
+        animator.startAnimation()
+      } else {
+        tabs.tabBar.layer.removeAllAnimations()
+        tabs.tabBar.transform = .identity
+        if wasHidden || tabs.tabBar.alpha >= 0.99 {
+          tabs.tabBar.alpha = 0
+        }
+        UIView.animate(
+          withDuration: reduceMotion ? 0.16 : 0.20,
+          delay: 0,
+          options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction],
+          animations: {
+            tabs.tabBar.alpha = 1
+          }
+        )
+      }
+    } else {
+      reportLayout(force: forceReport)
+      if overlay.isHidden {
+        tabs.tabBar.alpha = 1
+        tabs.tabBar.transform = .identity
+        return
+      }
+      if slide {
+        // Pure GPU-composited slide matching the pushed page curve (no CALayer.mask).
+        let animator = UIViewPropertyAnimator(
+          duration: 0.28,
+          controlPoint1: CGPoint(x: 0.32, y: 0.72),
+          controlPoint2: CGPoint(x: 0, y: 1)
+        )
+        animator.isUserInteractionEnabled = true
+        animator.addAnimations {
+          tabs.tabBar.alpha = 0.25
+          tabs.tabBar.transform = CGAffineTransform(translationX: -width, y: 0)
+        }
+        animator.addCompletion { [weak self, weak overlay, weak tabs] _ in
+          guard let self, self.visibilityAnimSeq == seq else { return }
+          self.activeVisibilityAnimator = nil
+          guard let overlay, let tabs, !self.requestedVisible || self.keyboardVisible else { return }
+          overlay.isHidden = true
+          tabs.tabBar.alpha = 1
+          tabs.tabBar.transform = .identity
+        }
+        activeVisibilityAnimator = animator
+        animator.startAnimation()
+      } else {
+        tabs.tabBar.layer.removeAllAnimations()
+        tabs.tabBar.transform = .identity
+        UIView.animate(
+          withDuration: reduceMotion ? 0.14 : 0.16,
+          delay: 0,
+          options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction],
+          animations: {
+            tabs.tabBar.alpha = 0
+          },
+          completion: { [weak self, weak overlay, weak tabs] _ in
+            guard let self, self.visibilityAnimSeq == seq else { return }
+            guard let overlay, let tabs, !self.requestedVisible || self.keyboardVisible else { return }
+            overlay.isHidden = true
+            tabs.tabBar.alpha = 1
+            tabs.tabBar.transform = .identity
+          }
+        )
+      }
+    }
   }
 
   private func reportLayout(force: Bool = false) {
     guard let webView, let tabs = controller, let overlay else { return }
-    let visible = !overlay.isHidden
-    let barFrame = webView.convert(tabs.tabBar.bounds, from: tabs.tabBar)
+    let visible = requestedVisible && !keyboardVisible && !overlay.isHidden
+    let savedTransform = tabs.tabBar.transform
+    let barFrame: CGRect
+    if savedTransform == .identity {
+      barFrame = webView.convert(tabs.tabBar.bounds, from: tabs.tabBar)
+    } else {
+      let frameInSuper = tabs.tabBar.frame
+      barFrame = CGRect(
+        x: 0,
+        y: overlay.bounds.maxY - frameInSuper.height,
+        width: overlay.bounds.width,
+        height: frameInSuper.height
+      )
+    }
     // Reserve actual bottom space, including the home-indicator inset; the
     // WebView itself still extends behind the native translucent bar.
     let inset = visible ? max(0, min(webView.bounds.height, webView.bounds.maxY - barFrame.minY)) : 0
-    let value = "\(visible ? "true" : "false"),\(Int(inset.rounded()))"
+    notice?.position(
+      inset: max(inset, noticeInset),
+      keyboardReserve: keyboardVisible ? noticeInset : 0,
+      atTop: noticeAtTop,
+      dark: tabs.overrideUserInterfaceStyle == .dark
+    )
+    let value = "\(visible ? "true" : "false"),\(Int(inset.rounded())),true"
     guard force || value != lastLayout else { return }
     lastLayout = value
     webView.evaluateJavaScript("window.__maamNativeTabLayout?.(\(value))")

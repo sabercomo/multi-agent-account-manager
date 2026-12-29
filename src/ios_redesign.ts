@@ -147,6 +147,7 @@ export const IOS_ICONS = {
   refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`,
   edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
   copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  clock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`,
 } as const;
 
 // ----- Orca-Style Customizable Bottom Tabs & More Sheet State -----
@@ -191,9 +192,9 @@ export const IOS_DEFAULT_OVERFLOW_TABS: readonly IosRootTabId[] = [
 
 const IOS_PRIMARY_TABS_KEY = "maam.ios.tabBarPrimary.v1";
 const IOS_OVERFLOW_TABS_KEY = "maam.ios.moreOverflowOrder.v1";
-const IOS_PERSONALIZED_PROFILE_KEY = "maam.ios.personalizedContactProfile.v1";
 const IOS_QUOTA_DISPLAY_MODE_KEY = "maam.ios.quotaDisplayMode.v1";
 const IOS_HIDDEN_PROVIDERS_KEY = "maam.ios.hiddenProviders.v1";
+const IOS_CONTACTS_GROUP_MODE_KEY = "maam.ios.contactsGroupMode.v1";
 
 export function getIosTabMeta(id: string): IosTabPageMeta {
   return IOS_ALL_TAB_PAGES.find((t) => t.id === id) ?? IOS_ALL_TAB_PAGES[0];
@@ -325,22 +326,6 @@ export function applyIosMoreDragDrop(opts: {
   return { primary, overflow, changed };
 }
 
-export function loadIosPersonalizedProfile(): boolean {
-  try {
-    return localStorage.getItem(IOS_PERSONALIZED_PROFILE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export function saveIosPersonalizedProfile(enabled: boolean): void {
-  try {
-    localStorage.setItem(IOS_PERSONALIZED_PROFILE_KEY, enabled ? "1" : "0");
-  } catch {
-    // ignore storage errors
-  }
-}
-
 export type IosQuotaDisplayMode = "used" | "remaining";
 
 export function loadIosQuotaDisplayMode(): IosQuotaDisplayMode {
@@ -354,6 +339,24 @@ export function loadIosQuotaDisplayMode(): IosQuotaDisplayMode {
 export function saveIosQuotaDisplayMode(mode: IosQuotaDisplayMode): void {
   try {
     localStorage.setItem(IOS_QUOTA_DISPLAY_MODE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export type IosContactsGroupMode = "platform" | "custom";
+
+export function loadIosContactsGroupMode(): IosContactsGroupMode {
+  try {
+    return localStorage.getItem(IOS_CONTACTS_GROUP_MODE_KEY) === "custom" ? "custom" : "platform";
+  } catch {
+    return "platform";
+  }
+}
+
+export function saveIosContactsGroupMode(mode: IosContactsGroupMode): void {
+  try {
+    localStorage.setItem(IOS_CONTACTS_GROUP_MODE_KEY, mode);
   } catch {
     // ignore storage errors
   }
@@ -380,6 +383,9 @@ export function saveIosHiddenProviders(ids: readonly string[]): void {
 }
 
 let activePlatformDragCleanup: (() => void) | null = null;
+let activeChatSwipeCleanup: (() => void) | null = null;
+let activeChatDragCleanup: (() => void) | null = null;
+let closeOpenChatSwipeRow: (() => void) | null = null;
 
 interface SmoothTwoGroupDragOpts {
   zoneA: HTMLElement;
@@ -420,14 +426,10 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
     onCommit,
   } = opts;
 
-  const targetHeights = new WeakMap<HTMLElement, number>();
   const listeners: Array<() => void> = [];
   let activeSessionCleanup: (() => void) | null = null;
 
-  const isReducedMotion = () =>
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const isReducedMotion = isIosReduceMotion;
 
   const getRows = (zone: HTMLElement): HTMLElement[] =>
     Array.from(zone.querySelectorAll<HTMLElement>(`:scope > ${rowSelector}`));
@@ -440,7 +442,7 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
   const cancelRunningAnims = (el: HTMLElement) => {
     if (typeof el.getAnimations !== "function") return;
     for (const anim of el.getAnimations()) {
-      if (anim.id === "ios-drag-flip" || anim.id === "ios-drag-height") {
+      if (anim.id === "ios-drag-flip") {
         anim.cancel();
       }
     }
@@ -462,38 +464,13 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
     for (const r of allRows) {
       prevRowRects.set(r, r.getBoundingClientRect());
     }
-    const prevRectA = zoneA.getBoundingClientRect();
-    const prevRectB = zoneB.getBoundingClientRect();
-
-    // Cancel running animations only AFTER reading live presentation coordinates
-    cancelRunningAnims(zoneA);
-    cancelRunningAnims(zoneB);
+    // Sample presentation positions before retargeting an in-flight FLIP.
     for (const r of allRows) cancelRunningAnims(r);
 
     mutateDom();
     updateEmptyHints();
 
-    const nextRectA = zoneA.getBoundingClientRect();
-    const nextRectB = zoneB.getBoundingClientRect();
-    targetHeights.set(zoneA, nextRectA.height);
-    targetHeights.set(zoneB, nextRectB.height);
-
     if (dur <= 0) return;
-
-    if (Math.abs(prevRectA.height - nextRectA.height) > 0.5 && typeof zoneA.animate === "function") {
-      const animA = zoneA.animate(
-        [{ height: `${prevRectA.height}px` }, { height: `${nextRectA.height}px` }],
-        { duration: dur, easing: IOS_DRAG_SPRING_EASE }
-      );
-      animA.id = "ios-drag-height";
-    }
-    if (Math.abs(prevRectB.height - nextRectB.height) > 0.5 && typeof zoneB.animate === "function") {
-      const animB = zoneB.animate(
-        [{ height: `${prevRectB.height}px` }, { height: `${nextRectB.height}px` }],
-        { duration: dur, easing: IOS_DRAG_SPRING_EASE }
-      );
-      animB.id = "ios-drag-height";
-    }
 
     const updatedRows = [...getRows(zoneA), ...getRows(zoneB)];
     for (const r of updatedRows) {
@@ -501,10 +478,7 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
       const prev = prevRowRects.get(r);
       if (!prev) continue;
       const next = r.getBoundingClientRect();
-      const newZone = r.parentElement === zoneA ? zoneA : zoneB;
-      const prevZoneTopAtT0 = newZone === zoneA ? prevRectA.top : prevRectB.top;
-      const nextZoneTop = newZone === zoneA ? nextRectA.top : nextRectB.top;
-      const dy = prev.top - (prevZoneTopAtT0 + (next.top - nextZoneTop));
+      const dy = prev.top - next.top;
       if (Math.abs(dy) > 0.5 && typeof r.animate === "function") {
         const anim = r.animate(
           [
@@ -525,7 +499,7 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
 
   handles.forEach((handle) => {
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || !e.isPrimary) return;
       const rowEl = handle.closest<HTMLElement>(rowSelector);
       if (!rowEl || !canDragRow(rowEl)) return;
       const dragId = getRowId(rowEl);
@@ -542,6 +516,9 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
         handle.setPointerCapture(pointerId);
       } catch {}
 
+      if (!rowEl.isConnected) return;
+      const originalA = [...zoneA.childNodes];
+      const originalB = [...zoneB.childNodes];
       const startRect = rowEl.getBoundingClientRect();
       const startPointerX = e.clientX;
       const startPointerY = e.clientY;
@@ -550,6 +527,7 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
 
       // Create lifted floating clone following the finger
       const floating = rowEl.cloneNode(true) as HTMLElement;
+      floating.inert = true;
       floating.classList.remove("is-placeholder");
       floating.classList.add("ios-drag-floating");
       floating.style.width = `${startRect.width}px`;
@@ -566,6 +544,7 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
 
       const liftRaf = requestAnimationFrame(() => {
         floating.classList.add("is-lifted");
+        triggerIosHaptic("light");
       });
 
       let curTranslateX = 0;
@@ -578,6 +557,42 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
         rowEl.parentElement === zoneA ? zoneA : zoneB
       ).indexOf(rowEl)}`;
 
+      type TwoGroupCache = {
+        midBoundary: number;
+        topA: number;
+        topB: number;
+        heightsA: number[];
+        heightsB: number[];
+        scrollRect: DOMRect | null;
+      };
+      const geo: TwoGroupCache = {
+        midBoundary: 0,
+        topA: 0,
+        topB: 0,
+        heightsA: [],
+        heightsB: [],
+        scrollRect: null,
+      };
+      const refreshGeo = () => {
+        const rectA = zoneA.getBoundingClientRect();
+        const rectB = zoneB.getBoundingClientRect();
+        geo.midBoundary = (rectA.bottom + rectB.top) / 2;
+        geo.topA = rectA.top;
+        geo.topB = rectB.top;
+        geo.heightsA = getRows(zoneA)
+          .filter((r) => r !== rowEl)
+          .map((r) => r.offsetHeight || startRect.height);
+        geo.heightsB = getRows(zoneB)
+          .filter((r) => r !== rowEl)
+          .map((r) => r.offsetHeight || startRect.height);
+        geo.scrollRect = scrollEl ? scrollEl.getBoundingClientRect() : null;
+      };
+      refreshGeo();
+
+      let pendingMoveX = startPointerX;
+      let pendingMoveY = startPointerY;
+      let moveRaf = 0;
+
       const positionFloating = (clientX: number, clientY: number) => {
         curTranslateX = dragRubberband(clientX - startPointerX, 20, 0.32);
         curTranslateY = clientY - grabOffsetY - startRect.top;
@@ -586,11 +601,8 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
 
       const evaluateDropPosition = (clientY: number) => {
         const dragCenterY = clientY - grabOffsetY + startRect.height / 2;
-        const rectA = zoneA.getBoundingClientRect();
-        const rectB = zoneB.getBoundingClientRect();
-        const midBoundary = (rectA.bottom + rectB.top) / 2;
 
-        let targetZone: HTMLElement = dragCenterY <= midBoundary ? zoneA : zoneB;
+        let targetZone: HTMLElement = dragCenterY <= geo.midBoundary ? zoneA : zoneB;
 
         if (targetZone === zoneB && rowEl.parentElement === zoneA) {
           const remainingValidInA = getRows(zoneA).filter(
@@ -601,12 +613,12 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
           }
         }
 
-        const containerRect = targetZone.getBoundingClientRect();
         const otherRows = getRows(targetZone).filter((r) => r !== rowEl);
+        const heights = targetZone === zoneA ? geo.heightsA : geo.heightsB;
         let insertIdx = otherRows.length;
-        let accY = containerRect.top;
+        let accY = targetZone === zoneA ? geo.topA : geo.topB;
         for (let i = 0; i < otherRows.length; i++) {
-          const rH = otherRows[i].offsetHeight || startRect.height;
+          const rH = heights[i] || startRect.height;
           if (dragCenterY < accY + rH / 2) {
             insertIdx = i;
             break;
@@ -620,6 +632,7 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
         const targetKey = `${targetZone === zoneA ? "A" : "B"}:${insertIdx}`;
         if (targetKey === lastTargetKey) return;
         lastTargetKey = targetKey;
+        triggerIosHaptic("selection");
 
         flipAcrossZones(rowEl, () => {
           const siblings = getRows(targetZone).filter((r) => r !== rowEl);
@@ -644,14 +657,15 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
             }
           }
         });
+        refreshGeo();
 
         onLiveReorder?.(getIds(zoneA), getIds(zoneB));
       };
 
       const autoScrollLoop = () => {
         if (finished) return;
-        if (scrollEl) {
-          const sr = scrollEl.getBoundingClientRect();
+        if (scrollEl && geo.scrollRect) {
+          const sr = geo.scrollRect;
           const edge = 56;
           let delta = 0;
           if (lastClientY < sr.top + edge) {
@@ -663,6 +677,7 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
             const prevTop = scrollEl.scrollTop;
             scrollEl.scrollTop += delta;
             if (scrollEl.scrollTop !== prevTop) {
+              refreshGeo();
               evaluateDropPosition(lastClientY);
             }
           }
@@ -674,9 +689,17 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
       const onMove = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId || finished) return;
         ev.preventDefault();
+        pendingMoveX = ev.clientX;
+        pendingMoveY = ev.clientY;
         lastClientY = ev.clientY;
-        positionFloating(ev.clientX, ev.clientY);
-        evaluateDropPosition(ev.clientY);
+        if (!moveRaf) {
+          moveRaf = requestAnimationFrame(() => {
+            moveRaf = 0;
+            if (finished) return;
+            positionFloating(pendingMoveX, pendingMoveY);
+            evaluateDropPosition(pendingMoveY);
+          });
+        }
       };
 
       const teardownVisuals = (shouldCommit: boolean) => {
@@ -686,11 +709,21 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
         }
         cancelAnimationFrame(liftRaf);
         cancelAnimationFrame(rafAutoScroll);
+        if (moveRaf) {
+          cancelAnimationFrame(moveRaf);
+          moveRaf = 0;
+        }
         floating.remove();
         rowEl.classList.remove("is-placeholder");
         zoneA.classList.remove("is-drag-active");
         zoneB.classList.remove("is-drag-active");
-        if (shouldCommit) {
+        releaseIosAnimReason("two-group-drag");
+        if (!shouldCommit) {
+          zoneA.replaceChildren(...originalA);
+          zoneB.replaceChildren(...originalB);
+          updateEmptyHints();
+          onLiveReorder?.(getIds(zoneA), getIds(zoneB));
+        } else {
           const nextA = getIds(zoneA);
           const nextB = getIds(zoneB);
           const nextIdsKey = `${nextA.join(",")}|${nextB.join(",")}`;
@@ -698,16 +731,29 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
             onCommit(nextA, nextB);
           }
         }
+        flushDeferredIosRender();
       };
 
+      acquireIosAnimReason("two-group-drag");
+
+      const interrupt = () => activeSessionCleanup?.();
+      const onOtherFinger = (ev: PointerEvent) => {
+        if (!ev.isPrimary) interrupt();
+      };
       const finish = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId || finished) return;
         finished = true;
+        window.removeEventListener("blur", interrupt);
+        window.removeEventListener("pointerdown", onOtherFinger, true);
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", finish);
         window.removeEventListener("pointercancel", finish);
         cancelAnimationFrame(liftRaf);
         cancelAnimationFrame(rafAutoScroll);
+        if (moveRaf) {
+          cancelAnimationFrame(moveRaf);
+          moveRaf = 0;
+        }
         try {
           if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
         } catch {}
@@ -719,16 +765,9 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
           return;
         }
 
-        // Compute exact final slot without snapping any running container height animation
-        const curHeightA = zoneA.getBoundingClientRect().height;
-        const targetHeightA = targetHeights.get(zoneA);
-        const remainingDeltaA =
-          typeof targetHeightA === "number" ? targetHeightA - curHeightA : 0;
         const liveEndRect = rowEl.getBoundingClientRect();
-        const finalTop =
-          rowEl.parentElement === zoneB ? liveEndRect.top + remainingDeltaA : liveEndRect.top;
         const finalDx = liveEndRect.left - startRect.left;
-        const finalDy = finalTop - startRect.top;
+        const finalDy = liveEndRect.top - startRect.top;
 
         const parentZone = rowEl.parentElement === zoneA ? zoneA : zoneB;
         const finalSiblings = getRows(parentZone);
@@ -753,8 +792,10 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
         floating.classList.remove("is-lifted");
         floating.classList.add("is-settling");
         floating.style.borderRadius = targetRadius;
-        floating.getBoundingClientRect();
-        floating.style.transform = `translate3d(${finalDx}px, ${finalDy}px, 0)`;
+        requestAnimationFrame(() => {
+          if (settled) return;
+          floating.style.transform = `translate3d(${finalDx}px, ${finalDy}px, 0)`;
+        });
         floating.addEventListener("transitionend", (te) => {
           if (te.propertyName === "transform" || te.propertyName === "scale") {
             finalizeSettle(true);
@@ -763,7 +804,10 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
       };
 
       activeSessionCleanup = () => {
+        activeSessionCleanup = null;
         finished = true;
+        window.removeEventListener("blur", interrupt);
+        window.removeEventListener("pointerdown", onOtherFinger, true);
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", finish);
         window.removeEventListener("pointercancel", finish);
@@ -773,6 +817,8 @@ function attachIosSmoothTwoGroupDrag(opts: SmoothTwoGroupDragOpts): () => void {
         teardownVisuals(false);
       };
 
+      window.addEventListener("blur", interrupt);
+      window.addEventListener("pointerdown", onOtherFinger, true);
       window.addEventListener("pointermove", onMove, { passive: false });
       window.addEventListener("pointerup", finish);
       window.addEventListener("pointercancel", finish);
@@ -814,12 +860,27 @@ export function attachIosPlatformDragReorder(opts: {
   });
 }
 
+const autoResizeLastValues = new WeakMap<HTMLTextAreaElement, string>();
+const autoResizePendingRafs = new WeakMap<HTMLTextAreaElement, number>();
+
 export function autoResizeChatInput(el: HTMLTextAreaElement | null): void {
   if (!el) return;
-  el.style.height = "auto";
-  const next = Math.min(136, Math.max(38, el.scrollHeight));
-  el.style.height = `${next}px`;
-  el.style.overflowY = el.scrollHeight > 136 ? "auto" : "hidden";
+  const val = el.value;
+  if (autoResizeLastValues.get(el) === val) return;
+  if (autoResizePendingRafs.has(el)) return;
+  const raf = requestAnimationFrame(() => {
+    autoResizePendingRafs.delete(el);
+    if (!el.isConnected) return;
+    autoResizeLastValues.set(el, el.value);
+    el.style.height = "auto";
+    const sh = el.scrollHeight;
+    const next = Math.min(136, Math.max(38, sh));
+    const nextPx = `${next}px`;
+    if (el.style.height !== nextPx) el.style.height = nextPx;
+    const nextOverflow = sh > 136 ? "auto" : "hidden";
+    if (el.style.overflowY !== nextOverflow) el.style.overflowY = nextOverflow;
+  });
+  autoResizePendingRafs.set(el, raf);
 }
 
 export function formatSafeInlineMarkdown(str: string): string {
@@ -866,6 +927,35 @@ export function renderIosNavbar(opts: IosNavbarOptions): string {
   `;
 }
 
+/** Capsule header used by chat settings and conversation sub-pages, matching the
+ * group/direct room header (round glass back button, glass title capsule, optional
+ * real action capsule). No filler button is rendered when there is no action. */
+export function renderIosRoomNavbar(opts: IosRoomNavbarOptions): string {
+  const esc = (s: string) =>
+    s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  const back = `<button ${opts.backId ? `id="${esc(opts.backId)}"` : ""} ${opts.backAttr ?? ""} type="button" aria-label="${esc(opts.backLabel)}" ${opts.disabled ? "disabled" : ""}>${IOS_ICONS.back}</button>`;
+  return `
+    <div class="im-room im-room-pushed">
+      ${back}
+      <div class="im-room-title is-single"><strong>${esc(opts.title)}</strong></div>
+      ${opts.rightHtml ?? `<span class="im-room-spacer" aria-hidden="true"></span>`}
+    </div>
+  `;
+}
+
+export interface IosRoomNavbarOptions {
+  title: string;
+  backLabel: string;
+  backId?: string;
+  backAttr?: string;
+  rightHtml?: string;
+  disabled?: boolean;
+}
+
 // ----- Physics & Interactive Gesture Controllers (ported from Gemini final) -----
 
 function projectMomentum(velocityPxPerSec: number, decelerationRate = 0.991): number {
@@ -887,7 +977,7 @@ class VelocityTracker {
     const t = performance.now();
     this.samples.push({ x, y, t });
     const cutoff = t - 95;
-    while (this.samples.length > 2 && this.samples[0].t < cutoff) {
+    while (this.samples.length > 1 && this.samples[0].t < cutoff) {
       this.samples.shift();
     }
   }
@@ -936,7 +1026,8 @@ function animateSpring(opts: {
   const c = 2 * dampingRatio * omega;
   let x = from;
   let v = velocity;
-  let lastT = performance.now();
+  const started = performance.now();
+  let lastT = started;
   let rafId = 0;
   let stopped = false;
   const step = (now: number) => {
@@ -951,7 +1042,7 @@ function animateSpring(opts: {
       x += v * h;
     }
     onUpdate(x, v);
-    if (Math.abs(x - to) < 0.35 && Math.abs(v) < 6) {
+    if (now - started >= 550 || (Math.abs(x - to) < 0.25 && Math.abs(v) < 4)) {
       stopped = true;
       onUpdate(to, 0);
       onComplete?.();
@@ -973,6 +1064,722 @@ let activeEdgeSwipeCleanup: (() => void) | null = null;
 let activeSheetDragCleanup: (() => void) | null = null;
 let activeMoreDragCleanup: (() => void) | null = null;
 
+type NativeTabMessageWindow = Window & {
+  webkit?: { messageHandlers?: { maamNativeTabs?: { postMessage: (payload: object) => void } } };
+};
+
+let lastSentNativePopProgress: number | null = null;
+
+export function sendIosNativeTabPopProgress(progress: number | null): void {
+  if (progress === null) {
+    if (lastSentNativePopProgress === null) return;
+    lastSentNativePopProgress = null;
+  } else {
+    const quantized = Math.round(Math.max(0, Math.min(1, progress)) * 1000) / 1000;
+    if (lastSentNativePopProgress !== null && Math.abs(quantized - lastSentNativePopProgress) < 0.002) {
+      return;
+    }
+    lastSentNativePopProgress = quantized;
+    progress = quantized;
+  }
+  try {
+    (window as NativeTabMessageWindow).webkit?.messageHandlers?.maamNativeTabs?.postMessage({
+      action: "popProgress",
+      progress,
+    });
+  } catch {
+    // ignore outside native WKWebView host
+  }
+}
+
+let lastSentNativeReduceMotion: boolean | null = null;
+
+export function syncIosNativeReduceMotion(enabled: boolean): void {
+  const next = Boolean(enabled);
+  if (lastSentNativeReduceMotion === next) return;
+  lastSentNativeReduceMotion = next;
+  try {
+    (window as NativeTabMessageWindow).webkit?.messageHandlers?.maamNativeTabs?.postMessage({
+      action: "reduceMotion",
+      enabled: next,
+    });
+  } catch {
+    // ignore outside native WKWebView host
+  }
+}
+
+export function triggerIosHaptic(style: "selection" | "light" | "medium" = "light"): void {
+  try {
+    (window as NativeTabMessageWindow).webkit?.messageHandlers?.maamNativeTabs?.postMessage({
+      action: "haptic",
+      style,
+    });
+  } catch {
+    // ignore outside native WKWebView host
+  }
+}
+
+interface ActivePageTransition {
+  pageEl: HTMLElement;
+  underPageEl: HTMLElement | null;
+  backdropEl: HTMLElement | null;
+  cancel: () => number;
+}
+
+interface ActivePopTarget {
+  pageEl: HTMLElement;
+  backdropEl: HTMLElement | null;
+  underPageEl: HTMLElement | null;
+  popsToRoot: boolean;
+}
+
+interface ActiveSheetTarget {
+  sheetEl: HTMLElement;
+  backdropEl: HTMLElement | null;
+}
+
+let activePageTransition: ActivePageTransition | null = null;
+let activePopTarget: ActivePopTarget | null = null;
+let activeSheetTarget: ActiveSheetTarget | null = null;
+let prevIosStackKeys: string[] = [];
+let suppressNextPushAnim = false;
+let popAnimationRunning = false;
+
+const iosAnimReasons = new Set<string>();
+function acquireIosAnimReason(reason: string): void {
+  iosAnimReasons.add(reason);
+  document.documentElement.classList.add("ios-animating");
+}
+function releaseIosAnimReason(reason: string): void {
+  iosAnimReasons.delete(reason);
+  if (iosAnimReasons.size === 0) {
+    document.documentElement.classList.remove("ios-animating");
+  }
+}
+
+function ensureIosBackdropScrim(backdropEl: HTMLElement | null): HTMLElement | null {
+  if (!backdropEl) return null;
+  let scrim = backdropEl.querySelector<HTMLElement>(":scope > .ios-sheet-scrim");
+  if (!scrim) {
+    const bg = window.getComputedStyle(backdropEl).backgroundColor || "rgba(0, 0, 0, 0.36)";
+    scrim = document.createElement("div");
+    scrim.className = "ios-sheet-scrim";
+    scrim.setAttribute("aria-hidden", "true");
+    scrim.style.backgroundColor = bg;
+    backdropEl.classList.add("has-ios-scrim");
+    backdropEl.prepend(scrim);
+  }
+  return scrim;
+}
+
+export function skipNextIosPushAnim(): void {
+  suppressNextPushAnim = true;
+}
+
+export function resetIosPushStack(): void {
+  prevIosStackKeys = [];
+  suppressNextPushAnim = false;
+}
+
+function readLiveTranslateX(el: HTMLElement): number {
+  try {
+    const tf = window.getComputedStyle(el).transform;
+    if (!tf || tf === "none") return 0;
+    if (typeof DOMMatrixReadOnly !== "undefined") {
+      const m = new DOMMatrixReadOnly(tf);
+      return Number.isFinite(m.m41) ? m.m41 : 0;
+    }
+    const match = tf.match(/matrix\(([^)]+)\)/);
+    if (match) {
+      const parts = match[1].split(",").map((s) => parseFloat(s.trim()));
+      return Number.isFinite(parts[4]) ? parts[4] : 0;
+    }
+  } catch {
+    // fallback
+  }
+  return 0;
+}
+
+function getOrderedIosPushedPages(root: ParentNode = document): HTMLElement[] {
+  const shell = root.querySelector<HTMLElement>(".wx-mobile") ?? (root instanceof HTMLElement ? root : document.body);
+  if (!shell) return [];
+  const raw = Array.from(
+    shell.querySelectorAll<HTMLElement>(
+      ".ios-pushed-page, .inline-modal.ios-fullscreen-modal > .modal-card"
+    )
+  ).filter((el) => {
+    if (el.closest(".ios-sheet-modal")) return false;
+    return el.offsetWidth > 0 || el.getClientRects().length > 0;
+  });
+  return raw
+    .map((el, order) => {
+      const parentModal = el.parentElement?.classList.contains("inline-modal") ? el.parentElement : null;
+      const zSelf = parseInt(window.getComputedStyle(el).zIndex || "0", 10) || 0;
+      const zParent = parentModal ? parseInt(window.getComputedStyle(parentModal).zIndex || "0", 10) || 0 : 0;
+      return { el, z: Math.max(zSelf, zParent), order };
+    })
+    .sort((a, b) => (a.z !== b.z ? a.z - b.z : a.order - b.order))
+    .map((item) => item.el);
+}
+
+export function findIosTopPushedPage(root: ParentNode = document): HTMLElement | null {
+  const pages = getOrderedIosPushedPages(root);
+  return pages.length > 0 ? pages[pages.length - 1] : null;
+}
+
+export function findIosUnderPage(pageEl: HTMLElement | null): HTMLElement | null {
+  if (!pageEl) return null;
+  const pages = getOrderedIosPushedPages(document);
+  const idx = pages.indexOf(pageEl);
+  if (idx > 0) {
+    return pages[idx - 1];
+  }
+  return document.querySelector<HTMLElement>(".wx-mobile > .mobile-im-body");
+}
+
+export function findIosBackdropForPage(pageEl: HTMLElement | null): HTMLElement | null {
+  if (!pageEl) return null;
+  const prev = pageEl.previousElementSibling;
+  if (prev instanceof HTMLElement && prev.classList.contains("ios-pushed-backdrop")) {
+    return prev;
+  }
+  const parent = pageEl.parentElement;
+  if (parent && parent.classList.contains("inline-modal")) {
+    const inner = parent.querySelector<HTMLElement>(":scope > .ios-pushed-backdrop");
+    if (inner) return inner;
+    if (parent.classList.contains("ios-fullscreen-modal")) {
+      const autoBackdrop = document.createElement("div");
+      autoBackdrop.className = "ios-pushed-backdrop";
+      parent.insertBefore(autoBackdrop, pageEl);
+      return autoBackdrop;
+    }
+  }
+  return null;
+}
+
+function hasHorizontalScrollConflict(
+  target: EventTarget | null,
+  boundary: HTMLElement,
+  localX: number
+): boolean {
+  let cur: Element | null =
+    target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  while (cur && cur !== boundary) {
+    if (cur.matches('input[type="range"], select, [data-no-edge-swipe], .orca-drag-handle, .mob-drag-handle')) {
+      return true;
+    }
+    if (cur.matches("input, textarea, [contenteditable='true']")) {
+      if (document.activeElement === cur || localX > 22) {
+        return true;
+      }
+    }
+    if (cur instanceof HTMLElement && cur.scrollWidth > cur.clientWidth + 4) {
+      const ox = window.getComputedStyle(cur).overflowX;
+      if (ox === "auto" || ox === "scroll") {
+        if (cur.scrollLeft > 1 || localX > 24) {
+          return true;
+        }
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+export function captureIosMotion(root: HTMLElement, tab: string) {
+  const previous = root.querySelector<HTMLElement>(".mobile-im-body");
+  const checked = new Set<string>();
+  const key = (node: HTMLElement) => {
+    const row = node.parentElement?.dataset;
+    return row?.imChat ?? row?.chatSelectKey ?? (row?.iosMsTogglePid + ":" + row?.iosMsToggleUuid);
+  };
+  const marks = ".im-item[aria-pressed=true] > .im-check, .ios-check.checked";
+  root.querySelectorAll<HTMLElement>(marks).forEach(el => checked.add(key(el)));
+  const hadDock = !!root.querySelector(".im-tools");
+  const hadTray = !!root.querySelector(".chat-tray-panel");
+  const oldScroll = new Map<string, number>();
+  root.querySelectorAll<HTMLElement>("[data-ios-page-key] > .ios-scroll, #ios-more-scroll").forEach(sc => {
+    oldScroll.set(sc.id || sc.parentElement!.dataset.iosPageKey!, sc.scrollTop);
+  });
+  return () => {
+    const body = root.querySelector<HTMLElement>(".mobile-im-body");
+    if (!body) return;
+    body.dataset.iosRoot = tab;
+    const tabChanged = previous?.dataset.iosRoot && previous.dataset.iosRoot !== tab;
+    if (tabChanged && !root.querySelector(".ios-pushed-page")) {
+      body.animate([{ opacity: 0.7 }, { opacity: 1 }], { duration: 130, easing: "ease-out" });
+    }
+    const dock = body.querySelector<HTMLElement>(".im-tools");
+    if (dock && hadDock) dock.style.animation = "none";
+    if (hadTray) root.querySelectorAll<HTMLElement>(".chat-tray-panel, .chat-tray-item")
+      .forEach(el => el.style.animation = "none");
+    root.querySelectorAll<HTMLElement>(marks).forEach(el => {
+      if (checked.has(key(el)) || isIosReduceMotion()) el.style.animation = "none";
+    });
+    if (previous && hadDock !== !!dock && !tabChanged && !isIosReduceMotion()) {
+      const dx = dock ? -35 : 35;
+      body.querySelectorAll<HTMLElement>(".im-item > :is(.im-face, .im-body)").forEach(el => {
+        el.animate([{ transform: 'translateX(' + dx + 'px)' }, { transform: "none" }],
+          { duration: 190, easing: IOS_DRAG_SPRING_EASE });
+      });
+    }
+    root.querySelectorAll<HTMLElement>("[data-ios-page-key] > .ios-scroll, #ios-more-scroll").forEach(sc => {
+      const top = oldScroll.get(sc.id || sc.parentElement!.dataset.iosPageKey!);
+      if (top) sc.scrollTop = top;
+    });
+  };
+}
+
+export function syncIosPushTransitions(root: HTMLElement): void {
+  const pages = getOrderedIosPushedPages(root);
+  const keys = pages.map(
+    (p, idx) => p.dataset.iosPageKey || p.id || `ios-page-${idx}`
+  );
+  const prevKeys = prevIosStackKeys;
+  prevIosStackKeys = keys;
+
+  // Keep covered pages inert so screen readers / Tab / stray taps target only the top layer
+  const shellBody = root.querySelector<HTMLElement>(".wx-mobile > .mobile-im-body");
+  if (shellBody && !root.querySelector(".im-actions")) {
+    if (pages.length > 0) shellBody.setAttribute("inert", "");
+    else shellBody.removeAttribute("inert");
+  }
+  pages.forEach((p, idx) => {
+    if (idx < pages.length - 1) p.setAttribute("inert", "");
+    else p.removeAttribute("inert");
+  });
+
+  if (suppressNextPushAnim) {
+    suppressNextPushAnim = false;
+    return;
+  }
+
+  if (pages.length === 0) return;
+  const topPage = pages[pages.length - 1];
+  const topKey = keys[keys.length - 1];
+  const isNewPush = !prevKeys.includes(topKey) && pages.length >= prevKeys.length;
+  if (!isNewPush) return;
+
+  const underEl = pages.length > 1 ? pages[pages.length - 2] : shellBody;
+  const backdropEl = findIosBackdropForPage(topPage);
+  const reduceMotion = isIosReduceMotion();
+
+  activePageTransition?.cancel();
+  activePageTransition = null;
+
+  if (typeof topPage.animate !== "function") return;
+
+  const anims: Animation[] = [];
+  if (reduceMotion) {
+    anims.push(
+      topPage.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 150,
+        easing: "ease-out",
+      })
+    );
+    if (backdropEl) {
+      anims.push(
+        backdropEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: 150,
+          easing: "ease-out",
+        })
+      );
+    }
+  } else {
+    const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
+    const duration = 280;
+    anims.push(
+      topPage.animate(
+        [
+          { transform: "translate3d(100%, 0, 0)" },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        { duration, easing: ease }
+      )
+    );
+    if (underEl) {
+      anims.push(
+        underEl.animate(
+          [{ transform: "translate3d(0, 0, 0)" }, { transform: "translate3d(-28%, 0, 0)" }],
+          { duration, easing: ease }
+        )
+      );
+    }
+    if (backdropEl) {
+      anims.push(
+        backdropEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration,
+          easing: "ease-out",
+        })
+      );
+    }
+  }
+
+  let finished = false;
+  acquireIosAnimReason("push-transition");
+  const finishCleanup = () => {
+    if (finished) return;
+    finished = true;
+    releaseIosAnimReason("push-transition");
+    if (activePageTransition?.pageEl === topPage) {
+      activePageTransition = null;
+    }
+    flushDeferredIosRender();
+  };
+  anims[0]?.finished.then(finishCleanup, finishCleanup);
+
+  activePageTransition = {
+    pageEl: topPage,
+    underPageEl: underEl,
+    backdropEl,
+    cancel: () => {
+      const liveX = readLiveTranslateX(topPage);
+      finished = true;
+      releaseIosAnimReason("push-transition");
+      for (const a of anims) {
+        try {
+          a.cancel();
+        } catch {}
+      }
+      if (activePageTransition?.pageEl === topPage) {
+        activePageTransition = null;
+      }
+      return liveX;
+    },
+  };
+}
+
+export function animateIosPopOut(
+  onCommitPop: () => void,
+  opts?: {
+    pageEl?: HTMLElement | null;
+    backdropEl?: HTMLElement | null;
+    underPageEl?: HTMLElement | null;
+    popsToRoot?: boolean;
+  }
+): Promise<void> {
+  if (popAnimationRunning) {
+    return Promise.resolve();
+  }
+  const pageEl = opts?.pageEl ?? activePopTarget?.pageEl ?? findIosTopPushedPage();
+  if (!pageEl || !pageEl.isConnected) {
+    suppressNextPushAnim = true;
+    onCommitPop();
+    return Promise.resolve();
+  }
+  const underPageEl = opts?.underPageEl ?? activePopTarget?.underPageEl ?? findIosUnderPage(pageEl);
+  const backdropEl = opts?.backdropEl ?? activePopTarget?.backdropEl ?? findIosBackdropForPage(pageEl);
+  const popsToRoot =
+    opts?.popsToRoot ??
+    activePopTarget?.popsToRoot ??
+    Boolean(underPageEl?.classList.contains("mobile-im-body"));
+
+  let startX = 0;
+  if (activePageTransition?.pageEl === pageEl) {
+    startX = activePageTransition.cancel();
+  } else {
+    startX = Math.max(0, readLiveTranslateX(pageEl));
+  }
+
+  if (isIosReduceMotion()) {
+    popAnimationRunning = true;
+    suppressNextPushAnim = true;
+    const finish = () => {
+      popAnimationRunning = false;
+      sendIosNativeTabPopProgress(null);
+      onCommitPop();
+    };
+    if (typeof pageEl.animate === "function") {
+      const a = pageEl.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 140,
+        easing: "ease-out",
+        fill: "forwards",
+      });
+      backdropEl?.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 140,
+        easing: "ease-out",
+        fill: "forwards",
+      });
+      return a.finished.then(finish, finish);
+    }
+    finish();
+    return Promise.resolve();
+  }
+
+  popAnimationRunning = true;
+  acquireIosAnimReason("pop-out");
+  const w = Math.max(1, pageEl.clientWidth || window.innerWidth);
+  pageEl.classList.add("is-swiping");
+  underPageEl?.classList.add("is-swiping-under");
+
+  return new Promise<void>((resolve) => {
+    let done = false;
+    const settleCommittedStyles = () => {
+      // Keep outgoing page parked offscreen until render() unmounts it (prevents 1-frame snap-back flash)
+      pageEl.style.transform = `translate3d(${w}px, 0, 0)`;
+      pageEl.style.boxShadow = "";
+      pageEl.style.pointerEvents = "none";
+      if (backdropEl) backdropEl.style.opacity = "0";
+      if (underPageEl) {
+        underPageEl.classList.remove("is-swiping-under");
+        underPageEl.style.transform = "";
+      }
+    };
+
+    const spring = animateSpring({
+      from: startX,
+      to: w,
+      velocity: 0,
+      dampingRatio: 1.0,
+      response: 0.19,
+      onUpdate: (x) => {
+        const clamped = Math.max(0, Math.min(w, x));
+        const p = clamped / w;
+        pageEl.style.transform = `translate3d(${clamped.toFixed(1)}px, 0, 0)`;
+        if (underPageEl) {
+          underPageEl.style.transform = `translate3d(${(-28 * (1 - p)).toFixed(2)}%, 0, 0)`;
+        }
+        if (backdropEl) {
+          backdropEl.style.opacity = String(Math.max(0, 1 - p).toFixed(3));
+        }
+        if (popsToRoot) {
+          sendIosNativeTabPopProgress(p);
+        }
+      },
+      onComplete: () => {
+        if (done) return;
+        done = true;
+        popAnimationRunning = false;
+        releaseIosAnimReason("pop-out");
+        if (activePageTransition?.pageEl === pageEl) {
+          activePageTransition = null;
+        }
+        suppressNextPushAnim = true;
+        settleCommittedStyles();
+        pageEl.classList.remove("is-swiping");
+        if (popsToRoot) lastSentNativePopProgress = null;
+        onCommitPop();
+        flushDeferredIosRender();
+        resolve();
+      },
+    });
+
+    activePageTransition = {
+      pageEl,
+      underPageEl,
+      backdropEl,
+      cancel: () => {
+        const live = spring.cancel();
+        done = true;
+        popAnimationRunning = false;
+        releaseIosAnimReason("pop-out");
+        if (activePageTransition?.pageEl === pageEl) {
+          activePageTransition = null;
+        }
+        resolve();
+        return live.value;
+      },
+    };
+  });
+}
+
+export function animateIosSheetDismiss(
+  sheetEl: HTMLElement | null,
+  backdropEl: HTMLElement | null,
+  onDismissed: () => void
+): Promise<void> {
+  if (!sheetEl || !sheetEl.isConnected) {
+    onDismissed();
+    return Promise.resolve();
+  }
+  if (sheetEl.dataset.iosClosing === "1") return Promise.resolve();
+  sheetEl.dataset.iosClosing = "1";
+  const finish = () => {
+    delete sheetEl.dataset.iosClosing;
+    releaseIosAnimReason("sheet-dismiss");
+    onDismissed();
+    flushDeferredIosRender();
+  };
+  if (typeof sheetEl.animate !== "function") {
+    finish();
+    return Promise.resolve();
+  }
+  acquireIosAnimReason("sheet-dismiss");
+  const reduce = isIosReduceMotion();
+  const dur = reduce ? 130 : 230;
+  const anim = sheetEl.animate(
+    reduce
+      ? [{ opacity: 1 }, { opacity: 0 }]
+      : [{ transform: sheetEl.style.transform || "translate3d(0, 0, 0)" }, { transform: "translate3d(0, 100%, 0)" }],
+    { duration: dur, easing: reduce ? "ease-out" : "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards" }
+  );
+  if (backdropEl) {
+    const wrapsSheet = backdropEl.contains(sheetEl);
+    if (wrapsSheet) {
+      const scrim = ensureIosBackdropScrim(backdropEl);
+      if (scrim) {
+        scrim.animate([{ opacity: scrim.style.opacity || "1" }, { opacity: 0 }], {
+          duration: reduce ? 130 : 190,
+          easing: "ease-out",
+          fill: "forwards",
+        });
+      }
+    } else {
+      backdropEl.animate([{ opacity: backdropEl.style.opacity || "1" }, { opacity: 0 }], {
+        duration: reduce ? 130 : 190,
+        easing: "ease-out",
+        fill: "forwards",
+      });
+    }
+  }
+  return anim.finished.then(finish, finish);
+}
+
+export function animateIosTopSheetDismiss(onDismissed: () => void): Promise<void> {
+  const sheetEl =
+    activeSheetTarget?.sheetEl ??
+    document.querySelector<HTMLElement>(".inline-modal.ios-sheet-modal > .modal-card");
+  const backdropEl =
+    activeSheetTarget?.backdropEl ??
+    document.querySelector<HTMLElement>(".inline-modal.ios-sheet-modal");
+  return animateIosSheetDismiss(sheetEl, backdropEl, onDismissed);
+}
+
+export function animateIosActionSheetDismiss(
+  backdropEl: HTMLElement | null,
+  onDismissed: () => void
+): Promise<void> {
+  if (!backdropEl || !backdropEl.isConnected) {
+    onDismissed();
+    return Promise.resolve();
+  }
+  if (backdropEl.dataset.iosDragged) {
+    onDismissed();
+    return Promise.resolve();
+  }
+  const stack = backdropEl.querySelector<HTMLElement>(".ios-action-stack");
+  if (stack) return animateIosSheetDismiss(stack, backdropEl, onDismissed);
+  if (backdropEl.dataset.iosClosing === "1") return Promise.resolve();
+  backdropEl.dataset.iosClosing = "1";
+  const finish = () => {
+    delete backdropEl.dataset.iosClosing;
+    releaseIosAnimReason("action-sheet-dismiss");
+    onDismissed();
+    flushDeferredIosRender();
+  };
+  if (typeof backdropEl.animate !== "function") {
+    finish();
+    return Promise.resolve();
+  }
+  acquireIosAnimReason("action-sheet-dismiss");
+  const reduce = isIosReduceMotion();
+  const dur = reduce ? 120 : 200;
+  const cards = Array.from(backdropEl.querySelectorAll<HTMLElement>(".ios-as-card"));
+  cards.forEach((card) => {
+    card.animate(
+      reduce
+        ? [{ opacity: 1 }, { opacity: 0 }]
+        : [{ transform: "translate3d(0, 0, 0)" }, { transform: "translate3d(0, 100%, 0)" }],
+      { duration: dur, easing: reduce ? "ease-out" : "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards" }
+    );
+  });
+  const scrim = ensureIosBackdropScrim(backdropEl);
+  if (scrim) {
+    const bgAnim = scrim.animate([{ opacity: scrim.style.opacity || "1" }, { opacity: 0 }], {
+      duration: dur,
+      easing: "ease-out",
+      fill: "forwards",
+    });
+    return bgAnim.finished.then(finish, finish);
+  }
+  finish();
+  return Promise.resolve();
+}
+
+export function animateIosPopoverDismiss(
+  backdropEl: HTMLElement | null,
+  onDismissed: () => void
+): Promise<void> {
+  if (!backdropEl || !backdropEl.isConnected) {
+    onDismissed();
+    return Promise.resolve();
+  }
+  if (backdropEl.dataset.iosClosing === "1") return Promise.resolve();
+  backdropEl.dataset.iosClosing = "1";
+  const finish = () => {
+    delete backdropEl.dataset.iosClosing;
+    onDismissed();
+  };
+  const pop =
+    backdropEl.classList.contains("im-round")
+      ? backdropEl
+      : backdropEl.querySelector<HTMLElement>(".ios-popover") ??
+        (backdropEl.nextElementSibling instanceof HTMLElement &&
+        backdropEl.nextElementSibling.classList.contains("ios-popover")
+          ? backdropEl.nextElementSibling
+          : null);
+  if (!pop || typeof pop.animate !== "function") {
+    finish();
+    return Promise.resolve();
+  }
+  const reduce = isIosReduceMotion();
+  const anim = pop.animate(
+    reduce
+      ? [{ opacity: 1 }, { opacity: 0 }]
+      : [
+          { opacity: 1, transform: "scale(1) translate3d(0, 0, 0)" },
+          { opacity: 0, transform: "scale(0.93) translate3d(0, -4px, 0)" },
+        ],
+    { duration: 120, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "forwards" }
+  );
+  return anim.finished.then(finish, finish);
+}
+
+let deferredRenderCallback: (() => void) | null = null;
+let deferredRenderSafetyTimer = 0;
+
+function hasActiveIosInteraction(): boolean {
+  return (
+    popAnimationRunning ||
+    activePageTransition !== null ||
+    iosAnimReasons.size > 0 ||
+    Boolean(document.querySelector(".is-swiping, .ios-sheet-dragging, .ios-drag-floating, [data-ios-closing]"))
+  );
+}
+
+export function flushDeferredIosRender(): void {
+  if (!deferredRenderCallback) return;
+  if (hasActiveIosInteraction()) return;
+  if (deferredRenderSafetyTimer) {
+    window.clearTimeout(deferredRenderSafetyTimer);
+    deferredRenderSafetyTimer = 0;
+  }
+  const cb = deferredRenderCallback;
+  deferredRenderCallback = null;
+  queueMicrotask(cb);
+}
+
+export function deferIosRender(render: () => void): boolean {
+  if (!hasActiveIosInteraction()) {
+    if (deferredRenderSafetyTimer) {
+      window.clearTimeout(deferredRenderSafetyTimer);
+      deferredRenderSafetyTimer = 0;
+    }
+    deferredRenderCallback = null;
+    return false;
+  }
+  deferredRenderCallback = render;
+  if (!deferredRenderSafetyTimer) {
+    deferredRenderSafetyTimer = window.setTimeout(() => {
+      deferredRenderSafetyTimer = 0;
+      const cb = deferredRenderCallback;
+      deferredRenderCallback = null;
+      if (cb) cb();
+    }, 700);
+  }
+  return true;
+}
+
 export function detachIosGestures(): void {
   activeEdgeSwipeCleanup?.();
   activeEdgeSwipeCleanup = null;
@@ -982,277 +1789,345 @@ export function detachIosGestures(): void {
   activeMoreDragCleanup = null;
   activePlatformDragCleanup?.();
   activePlatformDragCleanup = null;
+  activeChatSwipeCleanup?.();
+  activeChatSwipeCleanup = null;
+  activeChatDragCleanup?.();
+  activeChatDragCleanup = null;
+  closeOpenChatSwipeRow = null;
+  activePopTarget = null;
+  activeSheetTarget = null;
+}
+
+// WebKit can cancel the implicit pointer stream when a nested scroll view takes
+// capture. Use one stream per contact: Touch Events on iPhone, Pointer Events
+// for mouse/pen. Attach non-passive touchmove ONLY while a candidate touch is active
+// so non-edge vertical scrolling stays 100% on WKWebView's compositor thread.
+function bindIosPan(el: HTMLElement, pan: {
+  start: (target: Element, x: number, y: number) => boolean;
+  move: (dx: number, dy: number) => "wait" | "reject" | "drag";
+  end: (cancelled: boolean, vx: number, vy: number) => void;
+}): () => void {
+  const tracker = new VelocityTracker();
+  let id: number | null = null;
+  let x0 = 0, y0 = 0;
+  let dragging = false;
+  let blockClick = false;
+  let moveRaf = 0;
+  let pendingDx = 0;
+  let pendingDy = 0;
+  let touchMoveAttached = false;
+
+  const flushMove = () => {
+    if (moveRaf) {
+      cancelAnimationFrame(moveRaf);
+      moveRaf = 0;
+    }
+    if (id === null) return;
+    const state = pan.move(pendingDx, pendingDy);
+    if (state === "reject") {
+      id = null;
+      detachTouchMove();
+    } else if (state === "drag") {
+      dragging = true;
+    }
+  };
+
+  const onTouchMove = (e: TouchEvent) => {
+    if (id === null || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (t.identifier !== id) return;
+    tracker.add(t.clientX, t.clientY);
+    pendingDx = t.clientX - x0;
+    pendingDy = t.clientY - y0;
+    if (!dragging) {
+      const state = pan.move(pendingDx, pendingDy);
+      if (state === "reject") {
+        id = null;
+        detachTouchMove();
+        return;
+      }
+      if (state === "drag") {
+        dragging = true;
+        if (e.cancelable) e.preventDefault();
+      }
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+    if (!moveRaf) {
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        if (id === null) return;
+        const state = pan.move(pendingDx, pendingDy);
+        if (state === "reject") {
+          id = null;
+          detachTouchMove();
+        }
+      });
+    }
+  };
+
+  const ac = new AbortController();
+  const listen = { signal: ac.signal, capture: true };
+
+  const attachTouchMove = () => {
+    if (touchMoveAttached) return;
+    touchMoveAttached = true;
+    el.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
+  };
+  const detachTouchMove = () => {
+    if (!touchMoveAttached) return;
+    touchMoveAttached = false;
+    el.removeEventListener("touchmove", onTouchMove, true);
+  };
+
+  const start = (target: EventTarget | null, key: number, x: number, y: number, isTouch: boolean) => {
+    if (id !== null || !(target instanceof Element)) return;
+    blockClick = false;
+    if (!pan.start(target, x, y)) return;
+    id = key;
+    x0 = x;
+    y0 = y;
+    pendingDx = 0;
+    pendingDy = 0;
+    tracker.reset();
+    tracker.add(x, y);
+    if (isTouch) attachTouchMove();
+  };
+  const movePointer = (e: PointerEvent, key: number, x: number, y: number) => {
+    if (id !== key) return;
+    tracker.add(x, y);
+    pendingDx = x - x0;
+    pendingDy = y - y0;
+    if (!dragging) {
+      const state = pan.move(pendingDx, pendingDy);
+      if (state === "reject") {
+        id = null;
+        return;
+      }
+      if (state === "drag") {
+        dragging = true;
+        if (e.cancelable) e.preventDefault();
+      }
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+    if (!moveRaf) {
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        if (id === null) return;
+        const state = pan.move(pendingDx, pendingDy);
+        if (state === "reject") id = null;
+      });
+    }
+  };
+  const end = (cancelled: boolean, point?: Touch | PointerEvent) => {
+    if (id === null) return;
+    if (moveRaf && !cancelled && dragging) {
+      flushMove();
+    } else if (moveRaf) {
+      cancelAnimationFrame(moveRaf);
+      moveRaf = 0;
+    }
+    id = null;
+    detachTouchMove();
+    if (!dragging) return;
+    dragging = false;
+    blockClick = true;
+    if (point) tracker.add(point.clientX, point.clientY);
+    const { vx, vy } = tracker.getVelocity();
+    pan.end(cancelled, vx, vy);
+  };
+  const interrupt = () => end(true);
+  window.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) interrupt();
+  }, { ...listen, passive: true });
+  el.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    start(e.target, t.identifier, t.clientX, t.clientY, true);
+  }, { ...listen, passive: true });
+  el.addEventListener("touchend", (e) => {
+    const t = e.changedTouches[0];
+    if (t?.identifier === id) end(false, t);
+  }, listen);
+  el.addEventListener("touchcancel", interrupt, listen);
+  el.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" && e.isPrimary && e.button === 0) {
+      start(e.target, e.pointerId, e.clientX, e.clientY, false);
+    }
+  }, listen);
+  window.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "touch") movePointer(e, e.pointerId, e.clientX, e.clientY);
+  }, listen);
+  window.addEventListener("pointerup", (e) => {
+    if (e.pointerType !== "touch" && e.pointerId === id) end(false, e);
+  }, listen);
+  window.addEventListener("pointercancel", (e) => {
+    if (e.pointerType !== "touch" && e.pointerId === id) interrupt();
+  }, listen);
+  el.addEventListener("click", (e) => {
+    if (!blockClick || e.detail === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, listen);
+  window.addEventListener("blur", interrupt, listen);
+  window.addEventListener("pagehide", interrupt, listen);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) interrupt();
+  }, listen);
+  return () => {
+    if (moveRaf) {
+      cancelAnimationFrame(moveRaf);
+      moveRaf = 0;
+    }
+    detachTouchMove();
+    ac.abort();
+  };
+}
+
+function blurIosEditor(): void {
+  const ae = document.activeElement;
+  if (ae instanceof HTMLTextAreaElement || ae instanceof HTMLInputElement) ae.blur();
 }
 
 export function attachIosEdgeSwipeBack(opts: {
   pageEl: HTMLElement | null;
   backdropEl?: HTMLElement | null;
   underPageEl?: HTMLElement | null;
+  popsToRoot?: boolean;
   canSwipe?: () => boolean;
   onBeforePop?: () => boolean;
   onCommitPop: () => void;
 }): void {
   activeEdgeSwipeCleanup?.();
   activeEdgeSwipeCleanup = null;
-  const {
-    pageEl,
-    backdropEl,
-    underPageEl,
-    canSwipe = () => true,
-    onBeforePop = () => true,
-    onCommitPop,
-  } = opts;
+  activePopTarget = null;
+  const { pageEl, canSwipe = () => true, onBeforePop = () => true } = opts;
   if (!pageEl) return;
+  const backdropEl = opts.backdropEl ?? findIosBackdropForPage(pageEl);
+  const underPageEl = opts.underPageEl ?? findIosUnderPage(pageEl);
+  const popsToRoot = opts.popsToRoot ?? Boolean(underPageEl?.classList.contains("mobile-im-body"));
+  activePopTarget = { pageEl, backdropEl, underPageEl, popsToRoot };
 
-  const tracker = new VelocityTracker();
-  let pointerId: number | null = null;
-  let startX = 0;
-  let startY = 0;
-  let baseOffset = 0;
-  let currentX = 0;
-  let active = false;
-  let decided = false;
-  let activeSpring: SpringHandle | null = null;
-  let suppressClickUntil = 0;
-  let isReleasingCapture = false;
-  let popCommitted = false;
-  let windowBound = false;
-
-  const applyProgress = (x: number) => {
-    const w = Math.max(1, pageEl.clientWidth || window.innerWidth);
-    const clamped = Math.max(0, Math.min(w, x));
-    currentX = clamped;
-    const p = clamped / w;
-    pageEl.style.transform = `translate3d(${clamped.toFixed(1)}px, 0, 0)`;
-    pageEl.style.boxShadow =
-      p > 0.005 ? `-12px 0 32px rgba(0, 0, 0, ${(0.22 * (1 - p)).toFixed(3)})` : "";
-    if (underPageEl) {
-      underPageEl.style.transform = `translate3d(${(-28 * (1 - p)).toFixed(1)}%, 0, 0)`;
+  let spring: SpringHandle | null = null;
+  let width = 1, base = 0, lockOffsetX = 0, current = 0, peak = 0;
+  let tracking = false, committed = false, crossed = false;
+  let reduced = false;
+  const apply = (x: number) => {
+    current = Math.max(0, Math.min(width, x));
+    const p = current / width;
+    if (reduced) pageEl.style.opacity = String(1 - p);
+    else {
+      pageEl.style.transform = `translate3d(${current}px, 0, 0)`;
+      if (underPageEl) underPageEl.style.transform = `translate3d(${-28 * (1 - p)}%, 0, 0)`;
     }
-    if (backdropEl) {
-      backdropEl.style.opacity = String(Math.max(0, 0.2 * (1 - p)).toFixed(3));
-    }
+    if (backdropEl) backdropEl.style.opacity = String(1 - p);
+    if (popsToRoot) sendIosNativeTabPopProgress(p);
   };
-
-  const resetStyles = () => {
-    currentX = 0;
-    baseOffset = 0;
+  const reset = () => {
+    releaseIosAnimReason("edge-swipe");
     pageEl.classList.remove("is-swiping");
-    if (underPageEl) underPageEl.classList.remove("is-swiping-under");
-    pageEl.style.transform = "";
-    pageEl.style.boxShadow = "";
+    underPageEl?.classList.remove("is-swiping-under");
     if (underPageEl) underPageEl.style.transform = "";
+    if (committed) return;
+    pageEl.style.transform = "";
+    pageEl.style.opacity = "";
     if (backdropEl) backdropEl.style.opacity = "";
+    if (popsToRoot) sendIosNativeTabPopProgress(null);
   };
-
-  const safeReleaseCapture = (pid: number) => {
-    try {
-      if (pageEl.hasPointerCapture(pid)) {
-        isReleasingCapture = true;
-        pageEl.releasePointerCapture(pid);
-      }
-    } catch {
-      // ignore if capture already lost
-    } finally {
-      isReleasingCapture = false;
-    }
-  };
-
-  const detachWindowListeners = () => {
-    if (!windowBound) return;
-    windowBound = false;
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", finish);
-    window.removeEventListener("pointercancel", finish);
-  };
-
-  const attachWindowListeners = () => {
-    if (windowBound) return;
-    windowBound = true;
-    window.addEventListener("pointermove", onPointerMove, { passive: false });
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", finish);
-  };
-
-  const abortGesture = (animateBack = false) => {
-    const pid = pointerId;
-    pointerId = null;
-    detachWindowListeners();
-    if (pid !== null) safeReleaseCapture(pid);
-    const wasActive = active;
-    active = false;
-    decided = false;
-    activeSpring?.cancel();
-    activeSpring = null;
-    if (animateBack && wasActive && currentX > 0.5 && !isIosReduceMotion()) {
-      activeSpring = animateSpring({
-        from: currentX,
-        to: 0,
-        velocity: 0,
-        dampingRatio: 1.0,
-        response: 0.24,
-        onUpdate: (v) => applyProgress(v),
-        onComplete: () => {
-          activeSpring = null;
-          resetStyles();
-        },
-      });
-    } else {
-      resetStyles();
-    }
-  };
-
-  const onClickCapture = (e: MouseEvent) => {
-    if (performance.now() < suppressClickUntil) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  };
-
-  const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || !canSwipe() || pointerId !== null || popCommitted) return;
-    if ((e.target as HTMLElement | null)?.closest('input, textarea, select, [data-no-edge-swipe]')) return;
-    const rect = pageEl.getBoundingClientRect();
-    const localX = e.clientX - rect.left;
-    // True iOS left-edge interactive pop zone (~36-48px) — never hijacks blank-area taps
-    const edgeZone = Math.min(48, Math.max(36, Math.round(rect.width * 0.12)));
-
-    // Clear enter animation fill-mode so inline transform is never locked
-    pageEl.classList.remove("entering", "just-opened");
-    pageEl.closest(".inline-modal")?.classList.remove("animate-in");
-
-    if (activeSpring) {
-      const live = activeSpring.cancel();
-      activeSpring = null;
-      baseOffset = live.value;
-      active = true;
-      decided = true;
-    } else {
-      if (localX > edgeZone) return;
-      baseOffset = 0;
-      active = false;
-      decided = false;
-    }
-    pointerId = e.pointerId;
-    startX = e.clientX;
-    startY = e.clientY;
-    tracker.reset();
-    tracker.add(e.clientX, e.clientY);
-    attachWindowListeners();
-  };
-
-  const onPointerMove = (e: PointerEvent) => {
-    if (pointerId === null || e.pointerId !== pointerId) return;
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
-    if (!decided) {
-      if (Math.hypot(dx, dy) < 14) return;
-      if (dx >= 14 && dx > Math.abs(dy) * 1.6) {
-        decided = true;
-        active = true;
+  const unbind = bindIosPan(pageEl, {
+    start(target, x) {
+      if (!canSwipe() || committed || popAnimationRunning) return false;
+      const rect = pageEl.getBoundingClientRect();
+      const local = x - rect.left;
+      if (local > Math.min(44, Math.max(32, rect.width * 0.11)) || hasHorizontalScrollConflict(target, pageEl, local)) return false;
+      width = Math.max(1, rect.width);
+      reduced = isIosReduceMotion();
+      tracking = crossed = false;
+      lockOffsetX = 0;
+      return true;
+    },
+    move(dx, dy) {
+      if (!tracking) {
+        if (dx < -5 || (Math.abs(dy) >= 10 && dx < Math.abs(dy) * 1.6)) return "reject";
+        if (dx < 14 || dx < Math.abs(dy) * 1.6) return "wait";
+        tracking = true;
+        lockOffsetX = dx;
+        base = spring?.cancel().value ?? 0;
+        spring = null;
+        if (activePageTransition?.pageEl === pageEl) base = activePageTransition.cancel();
+        peak = base;
+        acquireIosAnimReason("edge-swipe");
         pageEl.classList.add("is-swiping");
-        if (underPageEl) underPageEl.classList.add("is-swiping-under");
-        try {
-          pageEl.setPointerCapture(e.pointerId);
-        } catch {}
-      } else {
-        pointerId = null;
-        detachWindowListeners();
+        underPageEl?.classList.add("is-swiping-under");
+      }
+      apply(base + (dx - lockOffsetX));
+      peak = Math.max(peak, current);
+      if (!crossed && current >= width * 0.38) {
+        crossed = true;
+        triggerIosHaptic("selection");
+      } else if (current < width * 0.3) crossed = false;
+      return "drag";
+    },
+    end(cancelled, vx) {
+      tracking = false;
+      const flick = current >= 48 && vx > 380 && current + projectMomentum(vx) > width * 0.44;
+      committed = !cancelled && vx >= -120 && peak - current < 12 &&
+        (current >= width * 0.38 || flick) && canSwipe() && onBeforePop();
+      // Blurring mid-drag can steal the touch stream as WebKit resizes.
+      if (committed) blurIosEditor();
+      const complete = () => {
+        spring = null;
+        reset();
+        if (committed) {
+          suppressNextPushAnim = true;
+          if (popsToRoot) lastSentNativePopProgress = null;
+          opts.onCommitPop();
+        }
+        flushDeferredIosRender();
+      };
+      const to = committed ? width : 0;
+      if (reduced) {
+        const startOpacity = Math.max(0, Math.min(1, 1 - current / width));
+        const endOpacity = committed ? 0 : 1;
+        if (typeof pageEl.animate === "function") {
+          const anim = pageEl.animate([{ opacity: startOpacity }, { opacity: endOpacity }], {
+            duration: 120,
+            easing: "ease-out",
+            fill: "forwards",
+          });
+          backdropEl?.animate([{ opacity: startOpacity }, { opacity: endOpacity }], {
+            duration: 120,
+            easing: "ease-out",
+            fill: "forwards",
+          });
+          anim.finished.then(
+            () => {
+              anim.cancel();
+              apply(to);
+              complete();
+            },
+            () => {
+              apply(to);
+              complete();
+            }
+          );
+          return;
+        }
+        apply(to);
+        complete();
         return;
       }
-    }
-    if (!active) return;
-    e.preventDefault();
-    tracker.add(e.clientX, e.clientY);
-    applyProgress(baseOffset + dx);
-  };
-
-  const finish = (e: PointerEvent) => {
-    if (pointerId === null || e.pointerId !== pointerId) return;
-    const pid = pointerId;
-    pointerId = null;
-    detachWindowListeners();
-    safeReleaseCapture(pid);
-    if (!active) {
-      decided = false;
-      return;
-    }
-    active = false;
-    decided = false;
-    suppressClickUntil = performance.now() + 260;
-    const w = Math.max(1, pageEl.clientWidth || window.innerWidth);
-    const { vx } = tracker.getVelocity();
-    const projected = currentX + projectMomentum(vx, 0.991);
-    const isCancelEvent = e.type === "pointercancel";
-    // Require real travel distance (>= 48px for flick or >= 38% width) and respect reversal velocity sign
-    const shouldPop =
-      !isCancelEvent &&
-      vx >= -120 &&
-      ((currentX >= w * 0.38 && projected > w * 0.35) ||
-        (currentX >= 48 && vx > 420 && projected > w * 0.48));
-    if (shouldPop && !popCommitted && onBeforePop()) {
-      popCommitted = true;
-      activeSpring = animateSpring({
-        from: currentX,
-        to: w,
-        velocity: vx,
-        dampingRatio: 1.0,
-        response: 0.28,
-        onUpdate: (v) => applyProgress(v),
-        onComplete: () => {
-          activeSpring = null;
-          resetStyles();
-          onCommitPop();
-        },
+      spring = animateSpring({
+        from: current, to, velocity: committed ? vx : Math.min(0, vx),
+        dampingRatio: committed ? 1 : 0.92, response: 0.19, onUpdate: apply, onComplete: complete,
       });
-    } else {
-      activeSpring = animateSpring({
-        from: currentX,
-        to: 0,
-        velocity: vx,
-        dampingRatio: 1.0,
-        response: 0.28,
-        onUpdate: (v) => applyProgress(v),
-        onComplete: () => {
-          activeSpring = null;
-          resetStyles();
-        },
-      });
-    }
-  };
-
-  const onLostPointerCapture = (e: PointerEvent) => {
-    if (isReleasingCapture) return;
-    if (pointerId !== null && e.pointerId === pointerId) {
-      abortGesture(true);
-    }
-  };
-
-  const onSystemInterrupt = () => {
-    if (pointerId !== null || active || activeSpring || currentX > 0.5) {
-      abortGesture(false);
-    }
-  };
-
-  const onVisibilityChange = () => {
-    if (document.hidden) onSystemInterrupt();
-  };
-
-  pageEl.addEventListener("click", onClickCapture, true);
-  pageEl.addEventListener("pointerdown", onPointerDown);
-  pageEl.addEventListener("lostpointercapture", onLostPointerCapture);
-  window.addEventListener("blur", onSystemInterrupt);
-  window.addEventListener("pagehide", onSystemInterrupt);
-  document.addEventListener("visibilitychange", onVisibilityChange);
-
+    },
+  });
   activeEdgeSwipeCleanup = () => {
-    abortGesture(false);
-    pageEl.removeEventListener("click", onClickCapture, true);
-    pageEl.removeEventListener("pointerdown", onPointerDown);
-    pageEl.removeEventListener("lostpointercapture", onLostPointerCapture);
-    window.removeEventListener("blur", onSystemInterrupt);
-    window.removeEventListener("pagehide", onSystemInterrupt);
-    document.removeEventListener("visibilitychange", onVisibilityChange);
+    unbind();
+    spring?.cancel();
+    reset();
   };
 }
 
@@ -1266,259 +2141,128 @@ export function attachIosSheetDragDismiss(opts: {
 }): void {
   activeSheetDragCleanup?.();
   activeSheetDragCleanup = null;
+  activeSheetTarget = null;
   const {
-    sheetEl,
-    backdropEl,
-    scrollSelector = ".ios-sheet-scroll, .modal-card",
+    sheetEl, backdropEl,
+    scrollSelector = ".ios-sheet-scroll, .modal-card, .im-group-list, .ios-as-card",
     headerSelector = ".ios-sheet-header, .ios-sheet-grabber-zone, .v2-sheet-header, .v2-sheet-grabber-wrap, .modal-title",
     onBeforeDismiss = () => true,
-    onDismissed,
   } = opts;
   if (!sheetEl) return;
-
-  const HYSTERESIS = 8;
-  const tracker = new VelocityTracker();
-  let pointerId: number | null = null;
-  let startX = 0;
-  let startY = 0;
-  let baseY = 0;
-  let currentY = 0;
-  let dragging = false;
-  let decided = false;
-  let startedInHeader = false;
-  let activeSpring: SpringHandle | null = null;
-  let isReleasingCapture = false;
-  let dismissCommitted = false;
-  let windowBound = false;
-
-  const applyY = (y: number) => {
-    const h = Math.max(1, sheetEl.clientHeight || 680);
-    currentY = y;
-    const visualY = y < 0 ? rubberBand(y, 260, 0.2) : y;
-    sheetEl.style.transform = `translate3d(0, ${visualY.toFixed(1)}px, 0)`;
+  activeSheetTarget = { sheetEl, backdropEl: backdropEl ?? null };
+  let spring: SpringHandle | null = null;
+  let height = 1, base = 0, lockOffsetY = 0, current = 0, peak = 0;
+  let tracking = false, committed = false, header = false, reduced = false;
+  let scroll: HTMLElement | null = null;
+  let scrimEl: HTMLElement | null = null;
+  const wrapsSheet = Boolean(backdropEl && backdropEl.contains(sheetEl));
+  const apply = (y: number) => {
+    current = y;
+    const p = Math.max(0, Math.min(1, y / height));
+    if (reduced) {
+      sheetEl.style.opacity = String(1 - p);
+    } else {
+      sheetEl.style.transform = `translate3d(0, ${y < 0 ? rubberBand(y, 260, 0.2) : y}px, 0)`;
+    }
     if (backdropEl) {
-      const p = Math.max(0, Math.min(1, y / h));
-      backdropEl.style.opacity = String((1 - p).toFixed(3));
-    }
-  };
-
-  const resetStyles = () => {
-    currentY = 0;
-    baseY = 0;
-    sheetEl.style.transform = "";
-    if (backdropEl) backdropEl.style.opacity = "";
-  };
-
-  const safeReleaseCapture = (pid: number) => {
-    try {
-      if (sheetEl.hasPointerCapture(pid)) {
-        isReleasingCapture = true;
-        sheetEl.releasePointerCapture(pid);
-      }
-    } catch {
-      // ignore
-    } finally {
-      isReleasingCapture = false;
-    }
-  };
-
-  const detachWindowListeners = () => {
-    if (!windowBound) return;
-    windowBound = false;
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", finish);
-    window.removeEventListener("pointercancel", finish);
-  };
-
-  const attachWindowListeners = () => {
-    if (windowBound) return;
-    windowBound = true;
-    window.addEventListener("pointermove", onPointerMove, { passive: false });
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", finish);
-  };
-
-  const springHome = (velocity = 0) => {
-    activeSpring = animateSpring({
-      from: currentY,
-      to: 0,
-      velocity,
-      dampingRatio: 0.86,
-      response: 0.34,
-      onUpdate: (v) => applyY(v),
-      onComplete: () => {
-        activeSpring = null;
-        resetStyles();
-      },
-    });
-  };
-
-  const abortDrag = (animateHome = false) => {
-    const pid = pointerId;
-    pointerId = null;
-    detachWindowListeners();
-    if (pid !== null) safeReleaseCapture(pid);
-    const wasDragging = dragging;
-    dragging = false;
-    decided = false;
-    activeSpring?.cancel();
-    activeSpring = null;
-    if (animateHome && wasDragging && Math.abs(currentY) > 0.5 && !isIosReduceMotion()) {
-      springHome(0);
-    } else {
-      resetStyles();
-    }
-  };
-
-  const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || pointerId !== null || dismissCommitted) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('input[type="range"], select, [data-no-sheet-drag], .orca-drag-handle')) return;
-    const scrollEl = sheetEl.matches(scrollSelector)
-      ? sheetEl
-      : sheetEl.querySelector<HTMLElement>(scrollSelector);
-    startedInHeader = Boolean(target?.closest(headerSelector));
-    if (!startedInHeader && scrollEl) {
-      if (scrollEl.scrollTop > 2) return;
-      if (target?.closest("input, textarea") && document.activeElement === target) return;
-    }
-    sheetEl.classList.remove("just-opened");
-    if (activeSpring) {
-      const live = activeSpring.cancel();
-      activeSpring = null;
-      baseY = live.value;
-      dragging = true;
-      decided = true;
-    } else {
-      baseY = 0;
-      dragging = false;
-      decided = false;
-    }
-    pointerId = e.pointerId;
-    startX = e.clientX;
-    startY = e.clientY;
-    tracker.reset();
-    tracker.add(e.clientX, e.clientY);
-    attachWindowListeners();
-  };
-
-  const onPointerMove = (e: PointerEvent) => {
-    if (pointerId === null || e.pointerId !== pointerId) return;
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
-    if (!decided) {
-      if (Math.hypot(dx, dy) < HYSTERESIS) return;
-      if (startedInHeader) {
-        if (Math.abs(dy) >= Math.abs(dx) * 0.9) {
-          decided = true;
-          dragging = true;
-        } else {
-          pointerId = null;
-          detachWindowListeners();
-          return;
-        }
+      if (wrapsSheet) {
+        if (scrimEl) scrimEl.style.opacity = String(1 - p);
       } else {
-        const scrollEl = sheetEl.matches(scrollSelector)
-          ? sheetEl
-          : sheetEl.querySelector<HTMLElement>(scrollSelector);
-        if (dy > 0 && dy > Math.abs(dx) * 1.25 && (!scrollEl || scrollEl.scrollTop <= 1)) {
-          decided = true;
-          dragging = true;
-        } else {
-          pointerId = null;
-          detachWindowListeners();
-          return;
-        }
-      }
-      if (dragging) {
-        try {
-          sheetEl.setPointerCapture(e.pointerId);
-        } catch {}
+        backdropEl.style.opacity = String(1 - p);
       }
     }
-    if (!dragging) return;
-    e.preventDefault();
-    tracker.add(e.clientX, e.clientY);
-    applyY(baseY + dy);
   };
-
-  const finish = (e: PointerEvent) => {
-    if (pointerId === null || e.pointerId !== pointerId) return;
-    const pid = pointerId;
-    pointerId = null;
-    detachWindowListeners();
-    safeReleaseCapture(pid);
-    if (!dragging) {
-      decided = false;
-      return;
+  const reset = () => {
+    releaseIosAnimReason("sheet-drag");
+    sheetEl.classList.remove("ios-sheet-dragging");
+    if (committed) return;
+    sheetEl.style.transform = "";
+    sheetEl.style.opacity = "";
+    if (backdropEl) {
+      backdropEl.style.opacity = "";
     }
-    dragging = false;
-    decided = false;
-    const h = Math.max(1, sheetEl.clientHeight || 680);
-    const { vy } = tracker.getVelocity();
-    const projected = currentY + projectMomentum(vy, 0.992);
-    const isCancel = e.type === "pointercancel";
-    // Never dismiss on pointercancel; flick dismiss requires >= 44px downward pull
-    const wantsDismiss =
-      !isCancel &&
-      currentY >= 44 &&
-      (projected > h * 0.3 || (vy > 620 && projected > h * 0.25));
-    if (wantsDismiss && !dismissCommitted) {
-      if (!onBeforeDismiss()) {
-        springHome(-vy * 0.2);
-        return;
+    if (scrimEl) {
+      scrimEl.style.opacity = "";
+    }
+  };
+  const unbind = bindIosPan(sheetEl, {
+    start(target) {
+      if (committed || sheetEl.dataset.iosClosing || target.closest("input, textarea, select, [data-no-sheet-drag], .orca-drag-handle")) return false;
+      header = Boolean(target.closest(headerSelector));
+      scroll = target.closest<HTMLElement>(scrollSelector);
+      if (!header && scroll && scroll.scrollTop > 1) return false;
+      height = Math.max(1, sheetEl.offsetHeight);
+      if (wrapsSheet && backdropEl) {
+        scrimEl = ensureIosBackdropScrim(backdropEl);
       }
-      dismissCommitted = true;
-      activeSpring = animateSpring({
-        from: currentY,
-        to: h + 40,
-        velocity: Math.max(vy, 300),
-        dampingRatio: 1.0,
-        response: 0.28,
-        onUpdate: (v) => applyY(v),
-        onComplete: () => {
-          activeSpring = null;
-          resetStyles();
-          onDismissed();
-        },
+      tracking = false;
+      lockOffsetY = 0;
+      reduced = isIosReduceMotion();
+      return true;
+    },
+    move(dx, dy) {
+      if (!tracking) {
+        if (Math.hypot(dx, dy) < 7) return "wait";
+        if (Math.abs(dy) < Math.abs(dx) * 1.2 || (!header && (dy <= 0 || (scroll?.scrollTop ?? 0) > 1))) return "reject";
+        tracking = true;
+        lockOffsetY = dy;
+        base = spring?.cancel().value ?? 0;
+        spring = null;
+        peak = base;
+        acquireIosAnimReason("sheet-drag");
+        sheetEl.classList.add("ios-sheet-dragging");
+        sheetEl.classList.remove("just-opened");
+        backdropEl?.classList.remove("animate-in");
+      }
+      apply(base + (dy - lockOffsetY));
+      peak = Math.max(peak, current);
+      return "drag";
+    },
+    end(cancelled, _vx, vy) {
+      tracking = false;
+      const flick = vy > 560 && current + projectMomentum(vy, 0.992) > height * 0.22;
+      committed = !cancelled && current >= 44 && peak - current < 12 && vy >= -120 &&
+        (current >= height * 0.28 || flick) && onBeforeDismiss();
+      if (committed) blurIosEditor();
+      const complete = () => {
+        spring = null;
+        reset();
+        if (committed) opts.onDismissed();
+        flushDeferredIosRender();
+      };
+      const to = committed ? height + 48 : 0;
+      if (reduced) { apply(to); complete(); return; }
+      spring = animateSpring({
+        from: current, to, velocity: committed ? Math.max(vy, 300) : Math.min(vy, 0),
+        dampingRatio: committed ? 1 : 0.89, response: 0.2, onUpdate: apply, onComplete: complete,
       });
-    } else {
-      springHome(vy);
-    }
-  };
-
-  const onLostPointerCapture = (e: PointerEvent) => {
-    if (isReleasingCapture) return;
-    if (pointerId !== null && e.pointerId === pointerId) {
-      abortDrag(true);
-    }
-  };
-
-  const onSystemInterrupt = () => {
-    if (pointerId !== null || dragging || activeSpring || Math.abs(currentY) > 0.5) {
-      abortDrag(false);
-    }
-  };
-
-  const onVisibilityChange = () => {
-    if (document.hidden) onSystemInterrupt();
-  };
-
-  sheetEl.addEventListener("pointerdown", onPointerDown);
-  sheetEl.addEventListener("lostpointercapture", onLostPointerCapture);
-  window.addEventListener("blur", onSystemInterrupt);
-  window.addEventListener("pagehide", onSystemInterrupt);
-  document.addEventListener("visibilitychange", onVisibilityChange);
-
+    },
+  });
   activeSheetDragCleanup = () => {
-    abortDrag(false);
-    sheetEl.removeEventListener("pointerdown", onPointerDown);
-    sheetEl.removeEventListener("lostpointercapture", onLostPointerCapture);
-    window.removeEventListener("blur", onSystemInterrupt);
-    window.removeEventListener("pagehide", onSystemInterrupt);
-    document.removeEventListener("visibilitychange", onVisibilityChange);
+    unbind();
+    spring?.cancel();
+    reset();
   };
 }
+
+// Group the action and cancel cards so both track the same finger distance.
+// Route dismissal through the existing non-destructive Cancel handler.
+export function attachIosActionSheetDrag(backdrop: HTMLElement): void {
+  const cancel = backdrop.querySelector<HTMLButtonElement>(".ios-as-btn.cancel");
+  if (!cancel) return;
+  const stack = document.createElement("div");
+  stack.className = "ios-action-stack";
+  stack.append(...backdrop.children);
+  backdrop.append(stack);
+  attachIosSheetDragDismiss({
+    sheetEl: stack, backdropEl: backdrop, onBeforeDismiss: () => !cancel.disabled,
+    onDismissed: () => {
+      backdrop.dataset.iosDragged = "1";
+      cancel.click();
+    },
+  });
+}
+
 
 export function attachIosMoreDragReorder(opts: {
   primaryBox: HTMLElement | null;
@@ -1545,6 +2289,755 @@ export function attachIosMoreDragReorder(opts: {
       onCommit(primaryIds as IosRootTabId[], overflowIds as IosRootTabId[]);
     },
   });
+}
+
+export interface IosChatListSnapshot {
+  rows: Map<string, number>;
+  headers: Set<string>;
+}
+
+export function captureIosChatRowRects(listEl: HTMLElement | null): IosChatListSnapshot {
+  const rows = new Map<string, number>();
+  const headers = new Set<string>();
+  if (!listEl) return { rows, headers };
+  listEl.querySelectorAll<HTMLElement>(".im-entry[data-chat-entry-id]").forEach((el) => {
+    const id = el.dataset.chatEntryId;
+    if (id) rows.set(id, el.getBoundingClientRect().top);
+  });
+  listEl.querySelectorAll<HTMLElement>(".msg-group-header[data-ios-msg-group]").forEach((el) => {
+    const key = el.dataset.iosMsgGroup;
+    if (key) headers.add(key);
+  });
+  return { rows, headers };
+}
+
+export function animateIosChatListFlip(
+  listEl: HTMLElement | null,
+  prev: IosChatListSnapshot,
+  movedId?: string
+): void {
+  if (!listEl || prev.rows.size === 0) return;
+  const reduced = isIosReduceMotion();
+  if (reduced) {
+    if (movedId) {
+      const target = Array.from(listEl.querySelectorAll<HTMLElement>(".im-entry[data-chat-entry-id]")).find(
+        (el) => el.dataset.chatEntryId === movedId
+      );
+      if (target && typeof target.animate === "function") {
+        target.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+      }
+    }
+    return;
+  }
+
+  listEl.querySelectorAll<HTMLElement>(".msg-group-header[data-ios-msg-group]").forEach((hdr) => {
+    const key = hdr.dataset.iosMsgGroup;
+    if (key && !prev.headers.has(key) && typeof hdr.animate === "function") {
+      hdr.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+    }
+  });
+
+  listEl.querySelectorAll<HTMLElement>(".im-entry[data-chat-entry-id]").forEach((el) => {
+    const id = el.dataset.chatEntryId;
+    if (!id) return;
+    const prevTop = prev.rows.get(id);
+    if (prevTop === undefined) return;
+    const nextTop = el.getBoundingClientRect().top;
+    const dy = prevTop - nextTop;
+    if (Math.abs(dy) <= 0.5 || typeof el.animate !== "function") return;
+    const isMoved = Boolean(movedId && id === movedId);
+    if (isMoved) el.classList.add("is-pin-moving");
+    const anim = el.animate(
+      [
+        { transform: `translate3d(0, ${dy}px, 0)` },
+        { transform: "translate3d(0, 0, 0)" },
+      ],
+      { duration: isMoved ? 340 : 300, easing: IOS_DRAG_SPRING_EASE }
+    );
+    anim.id = "ios-drag-flip";
+    if (isMoved) {
+      const cleanup = () => el.classList.remove("is-pin-moving");
+      anim.onfinish = cleanup;
+      anim.oncancel = cleanup;
+    }
+  });
+}
+
+export function attachIosChatSwipePin(opts: {
+  listEl: HTMLElement | null;
+  scrollEl: HTMLElement | null;
+  onTogglePin: (entryId: string) => void;
+  onSuppressClick?: (durationMs: number) => void;
+}): void {
+  activeChatSwipeCleanup?.();
+  activeChatSwipeCleanup = null;
+  closeOpenChatSwipeRow = null;
+  const { listEl, scrollEl, onTogglePin, onSuppressClick } = opts;
+  if (!listEl) return;
+
+  let openEntry: HTMLElement | null = null;
+  let openOffset = 0;
+  let openSpring: SpringHandle | null = null;
+
+  let activeEntry: HTMLElement | null = null;
+  let activeFg: HTMLElement | null = null;
+  let activeActions: HTMLElement | null = null;
+  let activeBtn: HTMLButtonElement | null = null;
+  let actionWidth = 88;
+  let startX = 0;
+  let baseOffset = 0;
+  let lockOffsetX = 0;
+  let currentOffset = 0;
+  let tracking = false;
+  let crossedThreshold = false;
+  let reduced = false;
+
+  const getParts = (entry: HTMLElement) => ({
+    fg: entry.querySelector<HTMLElement>(":scope > .im-entry-foreground"),
+    actions: entry.querySelector<HTMLElement>(":scope > .im-entry-actions"),
+    btn: entry.querySelector<HTMLButtonElement>(".im-swipe-action"),
+  });
+
+  const applyOffset = (
+    entry: HTMLElement,
+    offset: number,
+    parts?: { fg: HTMLElement | null; actions: HTMLElement | null; btn: HTMLButtonElement | null }
+  ) => {
+    const { fg, actions, btn } = parts ?? getParts(entry);
+    if (!fg || !actions) return;
+    if (offset >= -0.25) {
+      fg.style.transform = "";
+      actions.setAttribute("aria-hidden", "true");
+      if (btn) btn.tabIndex = -1;
+      entry.classList.remove("is-open");
+    } else {
+      fg.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
+      actions.setAttribute("aria-hidden", "false");
+      if (btn) btn.tabIndex = 0;
+      entry.classList.add("is-open");
+    }
+  };
+
+  const animateEntryTo = (
+    entry: HTMLElement,
+    from: number,
+    to: number,
+    velocity: number,
+    isOpenTarget: boolean
+  ) => {
+    if (openSpring && openEntry === entry) {
+      openSpring.cancel();
+      openSpring = null;
+    }
+    const finish = () => {
+      applyOffset(entry, to);
+      if (isOpenTarget) {
+        openEntry = entry;
+        openOffset = to;
+      } else if (openEntry === entry) {
+        openEntry = null;
+        openOffset = 0;
+      }
+    };
+    if (isIosReduceMotion() || Math.abs(to - from) < 0.5) {
+      finish();
+      return;
+    }
+    openEntry = entry;
+    const handle = animateSpring({
+      from,
+      to,
+      velocity,
+      dampingRatio: 0.92,
+      response: 0.24,
+      onUpdate: (v) => {
+        const clamped = Math.min(0, v);
+        openOffset = clamped;
+        applyOffset(entry, clamped);
+      },
+      onComplete: () => {
+        if (openSpring === handle) openSpring = null;
+        finish();
+      },
+    });
+    openSpring = handle;
+  };
+
+  const closeOpenEntry = (instant = false) => {
+    if (!openEntry) return;
+    const target = openEntry;
+    const from = openOffset;
+    if (openSpring) {
+      openSpring.cancel();
+      openSpring = null;
+    }
+    if (instant || isIosReduceMotion()) {
+      openEntry = null;
+      openOffset = 0;
+      applyOffset(target, 0);
+      return;
+    }
+    animateEntryTo(target, from, 0, 0, false);
+  };
+
+  closeOpenChatSwipeRow = () => closeOpenEntry(false);
+
+  const ac = new AbortController();
+  const sig = { signal: ac.signal };
+
+  const onActionClick = (ev: MouseEvent) => {
+    const target = ev.target instanceof Element ? ev.target.closest<HTMLElement>("[data-ios-swipe-pin-id]") : null;
+    if (!target) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const id = target.dataset.iosSwipePinId;
+    if (!id) return;
+    triggerIosHaptic("light");
+    closeOpenEntry(true);
+    onSuppressClick?.(280);
+    onTogglePin(id);
+  };
+  listEl.addEventListener("click", onActionClick, { ...sig, capture: true });
+
+  const onTapOutside = (ev: MouseEvent) => {
+    if (!openEntry) return;
+    const t = ev.target instanceof Element ? ev.target : null;
+    if (t?.closest("[data-ios-swipe-pin-id]")) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    closeOpenEntry(false);
+    onSuppressClick?.(240);
+  };
+  listEl.addEventListener("click", onTapOutside, { ...sig, capture: true });
+
+  const onScroll = () => {
+    if (openEntry && !tracking) closeOpenEntry(false);
+  };
+  scrollEl?.addEventListener("scroll", onScroll, { ...sig, passive: true });
+
+  const unbindPan = bindIosPan(listEl, {
+    start(target, x) {
+      if (document.querySelector(".ios-drag-floating")) return false;
+      if (target.closest(".mob-drag-handle, input, textarea, select, [data-ios-swipe-pin-id]")) return false;
+      const entry = target.closest<HTMLElement>(".im-entry[data-chat-entry-id]");
+      if (!entry) return false;
+      const { fg, actions, btn } = getParts(entry);
+      if (!fg || !actions) return false;
+
+      if (openEntry && openEntry !== entry) {
+        closeOpenEntry(false);
+        onSuppressClick?.(240);
+      }
+
+      activeEntry = entry;
+      activeFg = fg;
+      activeActions = actions;
+      activeBtn = btn;
+      actionWidth = Math.max(84, btn?.offsetWidth || 88);
+      startX = x;
+      reduced = isIosReduceMotion();
+      tracking = false;
+      lockOffsetX = 0;
+      crossedThreshold = false;
+      if (openEntry === entry) {
+        if (openSpring) {
+          baseOffset = openSpring.cancel().value;
+          openSpring = null;
+        } else {
+          baseOffset = openOffset;
+        }
+      } else {
+        baseOffset = 0;
+      }
+      currentOffset = baseOffset;
+      return true;
+    },
+    move(dx, dy) {
+      if (!activeEntry || !activeFg || !activeActions) return "reject";
+      if (!tracking) {
+        if (Math.hypot(dx, dy) < 7) return "wait";
+        // Preserve system left-edge swipe back & vertical scrolling
+        if (startX <= 28 && dx > 0) return "reject";
+        if (Math.abs(dx) < Math.abs(dy) * 1.35) return "reject";
+        if (baseOffset >= -0.5 && dx > 0) return "reject";
+        tracking = true;
+        lockOffsetX = dx;
+        activeEntry.classList.add("is-swiping");
+      }
+      const raw = baseOffset + (dx - lockOffsetX);
+      let next: number;
+      if (raw >= 0) {
+        next = 0;
+      } else if (raw < -actionWidth) {
+        const over = -(raw + actionWidth);
+        next = -actionWidth - rubberBand(over, 96, 0.42);
+      } else {
+        next = raw;
+      }
+      currentOffset = next;
+      if (!crossedThreshold && next <= -actionWidth * 0.55) {
+        crossedThreshold = true;
+        triggerIosHaptic("selection");
+      }
+      applyOffset(activeEntry, next, { fg: activeFg, actions: activeActions, btn: activeBtn });
+      return "drag";
+    },
+    end(cancelled, vx) {
+      const entry = activeEntry;
+      const parts = { fg: activeFg, actions: activeActions, btn: activeBtn };
+      activeEntry = null;
+      activeFg = null;
+      activeActions = null;
+      activeBtn = null;
+      tracking = false;
+      if (!entry) return;
+      entry.classList.remove("is-swiping");
+      onSuppressClick?.(260);
+      const shouldOpen =
+        !cancelled &&
+        vx <= 220 &&
+        (currentOffset <= -actionWidth * 0.42 || (currentOffset <= -18 && vx < -280));
+      const to = shouldOpen ? -actionWidth : 0;
+      if (shouldOpen && !crossedThreshold) {
+        triggerIosHaptic("selection");
+      }
+      if (reduced) {
+        applyOffset(entry, to, parts);
+        if (shouldOpen) {
+          openEntry = entry;
+          openOffset = to;
+        } else if (openEntry === entry) {
+          openEntry = null;
+          openOffset = 0;
+        }
+        return;
+      }
+      animateEntryTo(entry, currentOffset, to, vx, shouldOpen);
+    },
+  });
+
+  activeChatSwipeCleanup = () => {
+    unbindPan();
+    ac.abort();
+    if (openSpring) {
+      openSpring.cancel();
+      openSpring = null;
+    }
+    if (openEntry) {
+      applyOffset(openEntry, 0);
+      openEntry = null;
+      openOffset = 0;
+    }
+    if (closeOpenChatSwipeRow) closeOpenChatSwipeRow = null;
+  };
+}
+
+export function attachIosChatDragReorder(opts: {
+  listEl: HTMLElement | null;
+  scrollEl: HTMLElement | null;
+  onCommit: (origVisibleIds: string[], nextVisibleIds: string[]) => void;
+  onSuppressClick?: (durationMs: number) => void;
+}): void {
+  activeChatDragCleanup?.();
+  activeChatDragCleanup = null;
+  const { listEl, scrollEl, onCommit, onSuppressClick } = opts;
+  if (!listEl) return;
+
+  const ac = new AbortController();
+  let activeSessionAbort: (() => void) | null = null;
+
+  const getAllEntries = (): HTMLElement[] =>
+    Array.from(listEl.children).filter(
+      (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains("im-entry") && Boolean(el.dataset.chatEntryId)
+    );
+
+  const getGroupSiblings = (pinned: boolean): HTMLElement[] =>
+    getAllEntries().filter((el) => (el.dataset.chatPinned === "1") === pinned);
+
+  const cancelRowFlip = (el: HTMLElement) => {
+    if (typeof el.getAnimations !== "function") return;
+    for (const anim of el.getAnimations()) {
+      if (anim.id === "ios-drag-flip") anim.cancel();
+    }
+  };
+
+  const flipSiblings = (siblings: HTMLElement[], placeholder: HTMLElement, mutate: () => void) => {
+    const dur = isIosReduceMotion() ? 0 : 255;
+    const prevTops = new Map<HTMLElement, number>();
+    for (const s of siblings) prevTops.set(s, s.getBoundingClientRect().top);
+    for (const s of siblings) cancelRowFlip(s);
+    mutate();
+    if (dur <= 0) return;
+    for (const s of siblings) {
+      if (s === placeholder) continue;
+      const prev = prevTops.get(s);
+      if (prev === undefined) continue;
+      const dy = prev - s.getBoundingClientRect().top;
+      if (Math.abs(dy) > 0.5 && typeof s.animate === "function") {
+        const anim = s.animate(
+          [
+            { transform: `translate3d(0, ${dy}px, 0)` },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { duration: dur, easing: IOS_DRAG_SPRING_EASE }
+        );
+        anim.id = "ios-drag-flip";
+      }
+    }
+  };
+
+  const startSession = (
+    handle: HTMLElement,
+    isTouch: boolean,
+    contactId: number,
+    startX: number,
+    startY: number
+  ) => {
+    const rowEl = handle.closest<HTMLElement>(".im-entry[data-chat-entry-id]");
+    if (!rowEl || rowEl.parentElement !== listEl) return;
+    const pinned = handle.dataset.mobChatPinned === "1";
+
+    activeSessionAbort?.();
+    activeSessionAbort = null;
+
+    let lifted = false;
+    let finished = false;
+    let liftTimer: number | null = null;
+    let liftRaf = 0;
+    let autoScrollRaf = 0;
+    let settleTimer: number | null = null;
+
+    let floating: HTMLElement | null = null;
+    let startRect = rowEl.getBoundingClientRect();
+    let grabOffsetY = startY - startRect.top;
+    let lastClientX = startX;
+    let lastClientY = startY;
+    let origChildren: ChildNode[] = [];
+    let origVisibleIds: string[] = [];
+    let lastSlotIdx = -1;
+    let moveRaf = 0;
+    let pendingCx = startX;
+    let pendingCy = startY;
+    let cachedMinTop = startRect.top;
+    let cachedMaxTop = startRect.top;
+    let cachedScrollRect: DOMRect | null = null;
+    let cachedMidpoints: number[] = [];
+
+    const refreshChatDragGeo = () => {
+      const groupSibs = getGroupSiblings(pinned);
+      const firstTop = groupSibs[0]?.getBoundingClientRect().top ?? startRect.top;
+      const lastBottom = groupSibs[groupSibs.length - 1]?.getBoundingClientRect().bottom ?? startRect.bottom;
+      cachedMinTop = firstTop;
+      cachedMaxTop = Math.max(firstTop, lastBottom - startRect.height);
+      cachedScrollRect = scrollEl ? scrollEl.getBoundingClientRect() : null;
+      cachedMidpoints = groupSibs
+        .filter((s) => s !== rowEl)
+        .map((s) => {
+          const r = s.getBoundingClientRect();
+          return r.top + r.height / 2;
+        });
+    };
+
+    const sessionAc = new AbortController();
+    const sOpt = { signal: sessionAc.signal };
+
+    const positionFloating = (cx: number, cy: number) => {
+      if (!floating) return;
+      const rawTop = cy - grabOffsetY;
+      let clampedTop = rawTop;
+      if (rawTop < cachedMinTop) clampedTop = cachedMinTop - dragRubberband(cachedMinTop - rawTop, 28, 0.35);
+      else if (rawTop > cachedMaxTop) clampedTop = cachedMaxTop + dragRubberband(rawTop - cachedMaxTop, 28, 0.35);
+      const dx = dragRubberband(cx - startX, 14, 0.25);
+      const dy = clampedTop - startRect.top;
+      floating.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    };
+
+    const evaluateSlot = (cy: number) => {
+      if (!lifted || finished) return;
+      const siblings = getGroupSiblings(pinned);
+      const others = siblings.filter((s) => s !== rowEl);
+      if (others.length === 0) return;
+      const dragCenterY = cy - grabOffsetY + startRect.height / 2;
+      let targetIdx = others.length;
+      for (let i = 0; i < others.length; i++) {
+        if (dragCenterY < (cachedMidpoints[i] ?? Infinity)) {
+          targetIdx = i;
+          break;
+        }
+      }
+      if (targetIdx === lastSlotIdx) return;
+      lastSlotIdx = targetIdx;
+      triggerIosHaptic("selection");
+      flipSiblings(siblings, rowEl, () => {
+        const beforeNode = others[targetIdx] ?? null;
+        if (beforeNode) {
+          listEl.insertBefore(rowEl, beforeNode);
+        } else {
+          const lastSibling = others[others.length - 1];
+          listEl.insertBefore(rowEl, lastSibling.nextSibling);
+        }
+      });
+      refreshChatDragGeo();
+    };
+
+    const autoScrollLoop = () => {
+      if (finished || !lifted) return;
+      if (scrollEl && cachedScrollRect) {
+        const sr = cachedScrollRect;
+        const edge = 56;
+        let delta = 0;
+        if (lastClientY < sr.top + edge) {
+          delta = -Math.ceil(((sr.top + edge - lastClientY) / edge) * 9);
+        } else if (lastClientY > sr.bottom - edge) {
+          delta = Math.ceil(((lastClientY - (sr.bottom - edge)) / edge) * 9);
+        }
+        if (delta !== 0) {
+          const prevTop = scrollEl.scrollTop;
+          scrollEl.scrollTop += delta;
+          if (scrollEl.scrollTop !== prevTop) {
+            refreshChatDragGeo();
+            evaluateSlot(lastClientY);
+          }
+        }
+      }
+      autoScrollRaf = requestAnimationFrame(autoScrollLoop);
+    };
+
+    const engageLift = () => {
+      if (lifted || finished) return;
+      if (liftTimer !== null) {
+        window.clearTimeout(liftTimer);
+        liftTimer = null;
+      }
+      closeOpenChatSwipeRow?.();
+      lifted = true;
+      acquireIosAnimReason("chat-drag");
+      origChildren = [...listEl.childNodes];
+      origVisibleIds = getAllEntries().map((el) => el.dataset.chatEntryId || "").filter(Boolean);
+      const siblings = getGroupSiblings(pinned);
+      lastSlotIdx = siblings.indexOf(rowEl);
+      startRect = rowEl.getBoundingClientRect();
+      grabOffsetY = startY - startRect.top;
+      refreshChatDragGeo();
+
+      const fgSource = rowEl.querySelector<HTMLElement>(":scope > .im-entry-foreground") ?? rowEl;
+      floating = fgSource.cloneNode(true) as HTMLElement;
+      floating.inert = true;
+      floating.classList.add("ios-drag-floating", "ios-chat-drag-floating");
+      floating.style.width = `${startRect.width}px`;
+      floating.style.height = `${startRect.height}px`;
+      floating.style.left = `${startRect.left}px`;
+      floating.style.top = `${startRect.top}px`;
+      floating.style.transform = "translate3d(0px, 0px, 0)";
+      document.body.appendChild(floating);
+
+      rowEl.classList.add("is-placeholder");
+      listEl.classList.add("is-drag-active");
+      triggerIosHaptic("light");
+
+      liftRaf = requestAnimationFrame(() => {
+        if (!floating || finished) return;
+        floating.classList.add("is-lifted");
+        positionFloating(lastClientX, lastClientY);
+      });
+      autoScrollRaf = requestAnimationFrame(autoScrollLoop);
+    };
+
+    const cleanupDom = (commit: boolean) => {
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      if (liftTimer !== null) {
+        window.clearTimeout(liftTimer);
+        liftTimer = null;
+      }
+      cancelAnimationFrame(liftRaf);
+      cancelAnimationFrame(autoScrollRaf);
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
+      floating?.remove();
+      floating = null;
+      rowEl.classList.remove("is-placeholder");
+      listEl.classList.remove("is-drag-active");
+      releaseIosAnimReason("chat-drag");
+      if (commit) {
+        const nextVisibleIds = getAllEntries()
+          .map((el) => el.dataset.chatEntryId || "")
+          .filter(Boolean);
+        if (
+          nextVisibleIds.length === origVisibleIds.length &&
+          nextVisibleIds.some((id, idx) => id !== origVisibleIds[idx])
+        ) {
+          onCommit(origVisibleIds, nextVisibleIds);
+        }
+      }
+      flushDeferredIosRender();
+    };
+
+    const finishSession = (cancelled: boolean) => {
+      if (finished) return;
+      finished = true;
+      sessionAc.abort();
+      if (liftTimer !== null) {
+        window.clearTimeout(liftTimer);
+        liftTimer = null;
+      }
+      cancelAnimationFrame(liftRaf);
+      cancelAnimationFrame(autoScrollRaf);
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
+
+      if (!lifted || !floating) {
+        activeSessionAbort = null;
+        cleanupDom(false);
+        return;
+      }
+
+      onSuppressClick?.(320);
+
+      if (cancelled) {
+        // Restore original DOM order with live FLIP on neighbors returning to original slots
+        const curSibs = getGroupSiblings(pinned);
+        flipSiblings(curSibs, rowEl, () => {
+          listEl.replaceChildren(...origChildren);
+        });
+      } else {
+        triggerIosHaptic("light");
+      }
+
+      const targetRect = rowEl.getBoundingClientRect();
+      const finalDx = targetRect.left - startRect.left;
+      const finalDy = targetRect.top - startRect.top;
+
+      if (isIosReduceMotion()) {
+        activeSessionAbort = null;
+        cleanupDom(!cancelled);
+        return;
+      }
+
+      const fl = floating;
+      let settled = false;
+      const finalize = () => {
+        if (settled) return;
+        settled = true;
+        activeSessionAbort = null;
+        cleanupDom(!cancelled);
+      };
+      activeSessionAbort = finalize;
+      settleTimer = window.setTimeout(finalize, 280);
+
+      fl.classList.remove("is-lifted");
+      fl.classList.add("is-settling");
+      requestAnimationFrame(() => {
+        if (settled) return;
+        fl.style.transform = `translate3d(${finalDx.toFixed(1)}px, ${finalDy.toFixed(1)}px, 0)`;
+      });
+      fl.addEventListener("transitionend", (te) => {
+        if (te.propertyName === "transform" || te.propertyName === "scale") finalize();
+      });
+    };
+
+    const handleMove = (cx: number, cy: number, ev: Event) => {
+      if (finished) return;
+      lastClientX = cx;
+      lastClientY = cy;
+      pendingCx = cx;
+      pendingCy = cy;
+      if (!lifted) {
+        if (Math.hypot(cx - startX, cy - startY) >= 4) {
+          engageLift();
+        } else {
+          return;
+        }
+      }
+      if (ev.cancelable) ev.preventDefault();
+      if (!moveRaf) {
+        moveRaf = requestAnimationFrame(() => {
+          moveRaf = 0;
+          if (finished || !lifted) return;
+          positionFloating(pendingCx, pendingCy);
+          evaluateSlot(pendingCy);
+        });
+      }
+    };
+
+    liftTimer = window.setTimeout(engageLift, 110);
+
+    const onBlur = () => finishSession(true);
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") finishSession(true);
+    };
+    window.addEventListener("blur", onBlur, sOpt);
+    window.addEventListener("pagehide", onBlur, sOpt);
+    window.addEventListener("keydown", onKeyDown, sOpt);
+
+    if (isTouch) {
+      window.addEventListener("touchstart", (ev) => {
+        if (ev.touches.length > 1) finishSession(true);
+      }, { ...sOpt, passive: true, capture: true });
+      window.addEventListener("touchmove", (ev) => {
+        const t = Array.from(ev.touches).find((x) => x.identifier === contactId);
+        if (!t) return;
+        handleMove(t.clientX, t.clientY, ev);
+      }, { ...sOpt, passive: false, capture: true });
+      window.addEventListener("touchend", (ev) => {
+        if (Array.from(ev.changedTouches).some((x) => x.identifier === contactId)) {
+          finishSession(false);
+        }
+      }, { ...sOpt, capture: true });
+      window.addEventListener("touchcancel", () => finishSession(true), { ...sOpt, capture: true });
+    } else {
+      window.addEventListener("pointermove", (ev) => {
+        if (ev.pointerId !== contactId) return;
+        handleMove(ev.clientX, ev.clientY, ev);
+      }, { ...sOpt, passive: false, capture: true });
+      window.addEventListener("pointerup", (ev) => {
+        if (ev.pointerId === contactId) finishSession(false);
+      }, { ...sOpt, capture: true });
+      window.addEventListener("pointercancel", (ev) => {
+        if (ev.pointerId === contactId) finishSession(true);
+      }, { ...sOpt, capture: true });
+    }
+
+    activeSessionAbort = () => {
+      if (!finished) {
+        finished = true;
+        sessionAc.abort();
+        if (lifted && origChildren.length > 0) listEl.replaceChildren(...origChildren);
+      }
+      cleanupDom(false);
+    };
+  };
+
+  listEl.querySelectorAll<HTMLElement>(".mob-drag-handle[data-mob-chat-drag-id]").forEach((handle) => {
+    handle.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }, { signal: ac.signal });
+    handle.addEventListener("touchstart", (ev) => {
+      if (ev.touches.length !== 1) return;
+      ev.stopPropagation();
+      const t = ev.touches[0];
+      startSession(handle, true, t.identifier, t.clientX, t.clientY);
+    }, { signal: ac.signal, passive: true });
+    handle.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "touch" || !ev.isPrimary || ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      startSession(handle, false, ev.pointerId, ev.clientX, ev.clientY);
+    }, { signal: ac.signal });
+  });
+
+  activeChatDragCleanup = () => {
+    activeSessionAbort?.();
+    activeSessionAbort = null;
+    ac.abort();
+  };
 }
 
 export function bindIosScrollBehaviors(root: HTMLElement): void {

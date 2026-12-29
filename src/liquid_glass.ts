@@ -54,7 +54,12 @@ export function ensureGooFilter(): void {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("aria-hidden", "true");
-  svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;";
+  svg.setAttribute("class", "lg-svg-defs");
+  svg.style.position = "absolute";
+  svg.style.width = "0";
+  svg.style.height = "0";
+  svg.style.overflow = "hidden";
+  svg.style.pointerEvents = "none";
   svg.innerHTML = `
     <defs>
       <filter id="lg-goo-filter">

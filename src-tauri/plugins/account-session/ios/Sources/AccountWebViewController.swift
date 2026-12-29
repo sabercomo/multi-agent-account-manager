@@ -292,6 +292,16 @@ final class AccountSessionCoordinator {
     vc?.revealCommittedSession(switchSeq: spec.switchSeq, viewInstanceId: spec.viewInstanceId, title: title)
   }
 
+  func updateActiveProxy(switchSeq: UInt64, proxyUrl: String?) {
+    lock.lock()
+    let cur = activeSpec
+    let vc = controllerRef
+    let valid = cur != nil && latestSwitchSeq == switchSeq && cur?.switchSeq == switchSeq
+    lock.unlock()
+    guard valid else { return }
+    vc?.applyUpdatedProxyUrl(proxyUrl)
+  }
+
   func invalidateAndClose(_ nextSeq: UInt64) -> AccountWebViewController? {
     lock.lock()
     defer { lock.unlock() }
@@ -462,7 +472,169 @@ final class AccountSessionCoordinator {
   }
 }
 
-final class AccountWebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class AccountSessionSlideTransitioning: NSObject, UIViewControllerTransitioningDelegate {
+  fileprivate var interactionController: UIPercentDrivenInteractiveTransition?
+
+  func animationController(
+    forPresented presented: UIViewController,
+    presenting: UIViewController,
+    source: UIViewController
+  ) -> UIViewControllerAnimatedTransitioning? {
+    return AccountSessionSlideAnimator(isPresenting: true)
+  }
+
+  func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+    return AccountSessionSlideAnimator(isPresenting: false)
+  }
+
+  func interactionControllerForDismissal(
+    using animator: UIViewControllerAnimatedTransitioning
+  ) -> UIViewControllerInteractiveTransitioning? {
+    return interactionController
+  }
+}
+
+private final class AccountSessionSlideAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+  private let isPresenting: Bool
+
+  init(isPresenting: Bool) {
+    self.isPresenting = isPresenting
+    super.init()
+  }
+
+  func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
+    if AppMotionSettings.isReduced { return 0.18 }
+    return isPresenting ? 0.28 : 0.26
+  }
+
+  func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
+    let container = transitionContext.containerView
+    let duration = transitionDuration(using: transitionContext)
+    let reduceMotion = AppMotionSettings.isReduced
+
+    if isPresenting {
+      guard let toView = transitionContext.view(forKey: .to) else {
+        transitionContext.completeTransition(false)
+        return
+      }
+      let finalFrame = transitionContext.finalFrame(for: transitionContext.viewController(forKey: .to)!)
+      let width = max(1, finalFrame.width)
+      let scrim = UIView(frame: container.bounds)
+      scrim.backgroundColor = UIColor.black.withAlphaComponent(0.22)
+      scrim.alpha = 0
+      scrim.tag = 90421
+      container.addSubview(scrim)
+
+      toView.frame = finalFrame
+      if reduceMotion {
+        toView.layer.shadowOpacity = 0
+        toView.layer.shadowPath = nil
+        toView.alpha = 0
+      } else {
+        toView.layer.shadowColor = UIColor.black.cgColor
+        toView.layer.shadowOpacity = 0.18
+        toView.layer.shadowRadius = 18
+        toView.layer.shadowOffset = CGSize(width: -6, height: 0)
+        toView.layer.shadowPath = UIBezierPath(rect: CGRect(origin: .zero, size: finalFrame.size)).cgPath
+        toView.transform = CGAffineTransform(translationX: width, y: 0)
+      }
+      container.addSubview(toView)
+
+      let animations = {
+        scrim.alpha = 1
+        if reduceMotion {
+          toView.alpha = 1
+        } else {
+          toView.transform = .identity
+        }
+      }
+      let completion: (Bool) -> Void = { _ in
+        let cancelled = transitionContext.transitionWasCancelled
+        toView.layer.shadowOpacity = 0
+        toView.layer.shadowPath = nil
+        if cancelled {
+          scrim.removeFromSuperview()
+          toView.removeFromSuperview()
+        }
+        transitionContext.completeTransition(!cancelled)
+      }
+      if reduceMotion {
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut], animations: animations, completion: completion)
+      } else {
+        UIView.animate(
+          withDuration: duration,
+          delay: 0,
+          usingSpringWithDamping: 1.0,
+          initialSpringVelocity: 0,
+          options: [.allowUserInteraction],
+          animations: animations,
+          completion: completion
+        )
+      }
+    } else {
+      guard let fromView = transitionContext.view(forKey: .from) else {
+        transitionContext.completeTransition(false)
+        return
+      }
+      let width = max(1, fromView.bounds.width)
+      let scrim = container.viewWithTag(90421)
+      if reduceMotion {
+        fromView.layer.shadowOpacity = 0
+        fromView.layer.shadowPath = nil
+      } else {
+        fromView.layer.shadowColor = UIColor.black.cgColor
+        fromView.layer.shadowOpacity = 0.20
+        fromView.layer.shadowRadius = 20
+        fromView.layer.shadowOffset = CGSize(width: -6, height: 0)
+        fromView.layer.shadowPath = UIBezierPath(rect: fromView.bounds).cgPath
+      }
+
+      let animations = {
+        scrim?.alpha = 0
+        if reduceMotion {
+          fromView.alpha = 0
+        } else {
+          fromView.transform = CGAffineTransform(translationX: width, y: 0)
+        }
+      }
+      let completion: (Bool) -> Void = { _ in
+        let cancelled = transitionContext.transitionWasCancelled
+        fromView.layer.shadowOpacity = 0
+        fromView.layer.shadowPath = nil
+        if cancelled {
+          scrim?.alpha = 1
+          fromView.alpha = 1
+          fromView.transform = .identity
+        } else {
+          scrim?.removeFromSuperview()
+          fromView.removeFromSuperview()
+        }
+        transitionContext.completeTransition(!cancelled)
+      }
+      if transitionContext.isInteractive {
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveLinear], animations: animations, completion: completion)
+      } else if reduceMotion {
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut], animations: animations, completion: completion)
+      } else {
+        UIView.animate(
+          withDuration: duration,
+          delay: 0,
+          usingSpringWithDamping: 1.0,
+          initialSpringVelocity: 0,
+          options: [.allowUserInteraction],
+          animations: animations,
+          completion: completion
+        )
+      }
+    }
+  }
+}
+
+final class AccountWebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIGestureRecognizerDelegate {
+  let slideTransitioning = AccountSessionSlideTransitioning()
+  private var edgePopRecognizer: UIScreenEdgePanGestureRecognizer?
+  private var edgePeak: CGFloat = 0
+  private var didEmitActivityClosed = false
   private var currentSpec: MobileAccountSessionSpec
   private var committedSent = false
   private var consecutiveLoggedOutCount = 0
@@ -615,6 +787,44 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
 
   var currentMainWebView: WKWebView? { mainWebView }
 
+  func applyUpdatedProxyUrl(_ proxyUrl: String?) {
+    guard #available(iOS 17.0, *) else { return }
+    let normalized = proxyUrl?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let nextVal = (normalized?.isEmpty == false) ? normalized : nil
+    let prevVal = currentSpec.proxyUrl?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleanPrev = (prevVal?.isEmpty == false) ? prevVal : nil
+    if nextVal == cleanPrev {
+      return
+    }
+    let old = currentSpec
+    currentSpec = MobileAccountSessionSpec(
+      providerId: old.providerId,
+      providerName: old.providerName,
+      uuid: old.uuid,
+      alias: old.alias,
+      autoAlias: old.autoAlias,
+      entryUrl: old.entryUrl,
+      allowedHosts: old.allowedHosts,
+      proxyUrl: nextVal,
+      timezone: old.timezone,
+      timezoneInitScript: old.timezoneInitScript,
+      switchSeq: old.switchSeq,
+      viewInstanceId: old.viewInstanceId,
+      isColdStart: old.isColdStart,
+      desktopBridgeScript: old.desktopBridgeScript
+    )
+    guard let wv = mainWebView else { return }
+    if let raw = nextVal, let cfg = Self.buildHttpConnectProxyConfig(raw: raw) {
+      wv.configuration.websiteDataStore.proxyConfigurations = [cfg]
+    } else if nextVal == nil {
+      wv.configuration.websiteDataStore.proxyConfigurations = []
+    }
+    let curUrl = wv.url?.absoluteString ?? ""
+    if (curUrl.isEmpty || curUrl == "about:blank"), let entry = URL(string: currentSpec.entryUrl) {
+      wv.load(URLRequest(url: entry))
+    }
+  }
+
   private static var safariUserAgent: String {
     if UIDevice.current.userInterfaceIdiom == .pad {
       return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15"
@@ -635,7 +845,77 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   override func viewDidLoad() {
     super.viewDidLoad()
     setupUI()
+    setupInteractiveEdgePop()
     bindSessionSpec(currentSpec)
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if isBeingDismissed && !didEmitActivityClosed {
+      didEmitActivityClosed = true
+      persistLegacyCookiesIfNeeded()
+      probeTimer?.invalidate()
+      probeTimer = nil
+      cancelAllDownloads()
+      AccountSessionCoordinator.shared.emitActivityClosed(spec: currentSpec)
+    }
+  }
+
+  private func setupInteractiveEdgePop() {
+    let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgePop(_:)))
+    edge.edges = .left
+    edge.maximumNumberOfTouches = 1
+    edge.delegate = self
+    view.addGestureRecognizer(edge)
+    edgePopRecognizer = edge
+  }
+
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    guard gestureRecognizer === edgePopRecognizer else { return true }
+    guard !didEmitActivityClosed, presentedViewController == nil, popupContainer.isHidden,
+          mainWebView?.canGoBack != true, let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+    let velocity = pan.velocity(in: view.window)
+    guard velocity.x > 1.6 * abs(velocity.y) else { return false }
+    return presentingViewController != nil && !isBeingDismissed && !isBeingPresented
+  }
+
+  @objc private func handleEdgePop(_ gesture: UIScreenEdgePanGestureRecognizer) {
+    let width = max(1, view.bounds.width)
+    let tx = max(0, gesture.translation(in: view.window).x)
+    let vx = gesture.velocity(in: view.window).x
+    let progress = max(0, min(1, tx / width))
+
+    switch gesture.state {
+    case .began:
+      edgePeak = tx
+      let interaction = UIPercentDrivenInteractiveTransition()
+      interaction.completionCurve = .easeOut
+      slideTransitioning.interactionController = interaction
+      dismiss(animated: true)
+      interaction.update(progress)
+    case .changed:
+      edgePeak = max(edgePeak, tx)
+      slideTransitioning.interactionController?.update(progress)
+    case .ended:
+      guard let interaction = slideTransitioning.interactionController else { return }
+      let projected = tx + (vx / 1000.0) * 0.991 / (1.0 - 0.991)
+      let shouldFinish = vx >= -120 && edgePeak - tx < 12 &&
+        (tx >= width * 0.38 || (tx >= 48 && vx > 380 && projected > width * 0.44))
+      if shouldFinish {
+        let rem = max(0.05, 1.0 - progress)
+        interaction.completionSpeed = max(1.0, min(1.8, (abs(vx) / width) / rem))
+        interaction.finish()
+      } else {
+        interaction.completionSpeed = 0.85
+        interaction.cancel()
+      }
+      slideTransitioning.interactionController = nil
+    case .cancelled, .failed:
+      slideTransitioning.interactionController?.cancel()
+      slideTransitioning.interactionController = nil
+    default:
+      break
+    }
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -831,6 +1111,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       persistLegacyCookiesIfNeeded()
     }
     currentSpec = spec
+    didEmitActivityClosed = false
     committedSent = false
     consecutiveLoggedOutCount = 0
     capturedTypedIdentity = ""
@@ -925,6 +1206,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     wv.navigationDelegate = self
     wv.uiDelegate = self
     wv.allowsBackForwardNavigationGestures = true
+    wv.scrollView.keyboardDismissMode = .interactive
     wv.customUserAgent = Self.safariUserAgent
     wv.translatesAutoresizingMaskIntoConstraints = false
     contentContainer.addSubview(wv)
@@ -1011,6 +1293,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   }
 
   func closeFromManager() {
+    didEmitActivityClosed = true
     persistLegacyCookiesIfNeeded()
     probeTimer?.invalidate()
     probeTimer = nil
@@ -1169,6 +1452,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       closePopupWebView()
       return
     }
+    didEmitActivityClosed = true
     persistLegacyCookiesIfNeeded()
     probeTimer?.invalidate()
     probeTimer = nil
@@ -1197,6 +1481,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     if host == "accounts.google.com" || host.hasSuffix(".accounts.google.com") {
       return false
     }
+    var hasGithubFlowParam = false
     if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
        let items = comps.queryItems {
       let keys = Set(items.map(\.name))
@@ -1204,11 +1489,28 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
         || (keys.contains("response_type") && keys.contains("redirect_uri")) {
         return true
       }
+      hasGithubFlowParam = !keys.isDisjoint(with: ["state", "setup_action", "installation_id", "return_to"])
     }
     let path = url.path.lowercased()
-    let oauthPaths = ["/oauth", "/authorize", "/consent", "/connect/", "/connectors/", "/mcp/oauth", "/sso", "/login/oauth", "/dialog/oauth"]
+    let oauthPaths = [
+      "/oauth", "/authorize", "/consent", "/connect/", "/connectors/", "/mcp/oauth",
+      "/sso", "/login/oauth", "/dialog/oauth", "/installations", "/login/device",
+      "/sessions/two-factor", "/sessions/verified-device",
+    ]
     if oauthPaths.contains(where: { path.contains($0) }) {
       return true
+    }
+    if host == "github.com" || host.hasSuffix(".github.com") {
+      if path == "/login"
+        || path.hasPrefix("/login/")
+        || path == "/session"
+        || path.hasPrefix("/sessions/")
+        || path.hasPrefix("/settings/installations")
+        || path.hasPrefix("/settings/connections")
+        || (path.hasPrefix("/apps/") && path.contains("/installations"))
+        || (hasGithubFlowParam && (path.hasPrefix("/apps/") || path.hasPrefix("/login"))) {
+        return true
+      }
     }
     let brokerHosts = [
       "pipedream.com", "composio.dev", "nango.dev", "merge.dev", "paragon.com", "smithery.ai",

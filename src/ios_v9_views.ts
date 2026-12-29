@@ -1,4 +1,4 @@
-import { lakeArt, iosFilterActions, iosPin } from "./ios_inbox";
+import { iosFilterActions, iosPin } from "./ios_inbox";
 import type {
   AccountRecord,
   ExternalAgentRecord,
@@ -16,6 +16,7 @@ import {
   getIosTabMeta,
   isIosTabLayoutDefault,
   renderIosNavbar,
+  renderIosRoomNavbar,
 } from "./ios_redesign";
 
 function esc(value: string): string {
@@ -295,7 +296,7 @@ export function renderIosPromotedRootTab(opts: {
                       const nCount = pool.proxies.length + (pool.subscriptionNodes?.length ?? 0);
                       const assigned = state.accounts.filter((a) => a.proxyPoolId === pool.id).length;
                       return `
-                        <button class="ios-row no-icon" type="button" data-ios-open-pool="1">
+                        <button class="ios-row no-icon" type="button" data-ios-open-pool="${esc(pool.id)}">
                           <div class="ios-row-body">
                             <div class="ios-row-title">${esc(pool.name)}</div>
                             <div class="ios-row-sub tnum">${esc(tr(`${nCount} 个节点 · ${assigned} 个账号绑定`, `${nCount} nodes · ${assigned} accounts`))}</div>
@@ -420,7 +421,7 @@ export function renderIosAccountProfilePage(opts: {
 
   return `
     <div class="ios-pushed-backdrop"></div>
-    <div id="ios-account-profile-page" class="ios-pushed-page" role="dialog" aria-modal="true" aria-label="${esc(tr("账号资料", "Account Profile"))}">
+    <div id="ios-account-profile-page" class="ios-pushed-page" data-ios-page-key="profile:${esc(acc.providerId)}:${esc(acc.uuid)}" role="dialog" aria-modal="true" aria-label="${esc(tr("账号资料", "Account Profile"))}">
       ${renderIosNavbar({
         title: tr("账号资料", "Account Profile"),
         backLabel: tr("返回", "Back"),
@@ -591,6 +592,7 @@ export function renderIosMultiSelectPage(opts: {
   );
   const hasUngrouped = state.accounts.some((a) => !a.groupName?.trim());
 
+  let configOverlayHtml = "";
   if (page.step === "config") {
     const selCount = page.selected.length;
     const minReq = 1;
@@ -612,9 +614,9 @@ export function renderIosMultiSelectPage(opts: {
 
     if (isBatch) {
       const prog = page.batchProgress;
-      return `
+      configOverlayHtml = `
         <div class="ios-pushed-backdrop"></div>
-        <div id="ios-multiselect-page" class="ios-pushed-page" role="dialog" aria-modal="true" aria-label="${esc(tr("一键群发", "Broadcast"))}">
+        <div id="ios-multiselect-config-page" class="ios-pushed-page" data-ios-page-key="ms-config:${page.mode}" role="dialog" aria-modal="true" aria-label="${esc(tr("一键群发", "Broadcast"))}">
           <div class="ios-navbar inline-fixed scrolled">
             <div class="ios-navbar-left">
               <button id="ios-ms-back-step-btn" class="ios-nav-btn back" type="button" ${page.batchSending ? "disabled" : ""}>${IOS_ICONS.back}<span>${esc(tr("选择账号", "Select"))}</span></button>
@@ -669,67 +671,67 @@ export function renderIosMultiSelectPage(opts: {
           </div>
         </div>
       `;
+    } else {
+      const workflows: Array<{ id: GroupWorkflowMode; title: string; sub: string }> = [
+        { id: "parallel", title: tr("并行回答", "Parallel"), sub: tr("所有成员同时独立回复，横向对比视角", "All members answer independently") },
+        { id: "review", title: tr("交叉评审", "Cross-review"), sub: tr("先各自作答，再互相查漏补缺并汇总", "Answer then cross-review and summarize") },
+        { id: "a2a_relay", title: tr("A2A 接力", "A2A Relay"), sub: tr("按顺序接力完善上一位输出", "Sequential relay across members") },
+      ];
+      configOverlayHtml = `
+        <div class="ios-pushed-backdrop"></div>
+        <div id="ios-multiselect-config-page" class="ios-pushed-page" data-ios-page-key="ms-config:${page.mode}" role="dialog" aria-modal="true" aria-label="${esc(tr("群聊设置", "Group Settings"))}">
+          <div class="ios-navbar inline-fixed scrolled">
+            <div class="ios-navbar-left">
+              <button id="ios-ms-back-step-btn" class="ios-nav-btn back" type="button">${IOS_ICONS.back}<span>${esc(tr("选择成员", "Members"))}</span></button>
+            </div>
+            <div class="ios-navbar-title">${esc(tr("群聊设置", "Group Settings"))}</div>
+            <div class="ios-navbar-right">
+              <button id="ios-ms-commit-btn" class="ios-nav-pill-btn tnum" type="button" ${canSubmit ? "" : "disabled"}>${esc(tr(`完成 (${selCount})`, `Create (${selCount})`))}</button>
+            </div>
+          </div>
+          <div class="ios-scroll ios-ms-scroll" data-ios-dismiss-kb="1">
+            ${page.error ? `<div class="ios-section"><div class="update-error-box" role="alert">${esc(page.error)}</div></div>` : ""}
+            <div class="ios-section">
+              <div class="ios-section-header"><span>${esc(tr(`已选成员（${selCount} 位）`, `${selCount} selected members`))}</span></div>
+              <div class="ios-group">
+                <button id="ios-ms-reopen-pick-btn" class="ios-row no-icon" type="button">
+                  <div class="cg-preview-avatars">${previewMembers.map((t) => `<span class="cg-mini-av">${esc(t)}</span>`).join("")}</div>
+                  <div class="ios-row-body ios-ms-preview-body">
+                    <div class="ios-row-title">${esc(tr(`${selCount} 位成员`, `${selCount} members`))}</div>
+                    <div class="ios-row-sub">${esc(tr("返回可增减成员", "Go back to adjust members"))}</div>
+                  </div>
+                  ${IOS_ICONS.chevron}
+                </button>
+              </div>
+            </div>
+            <div class="ios-section">
+              <div class="ios-section-header"><span>${esc(tr("群名称", "Group Name"))}</span></div>
+              <div class="ios-group ios-ms-input-card">
+                <input id="ios-ms-group-name" class="modal-input ios-ms-borderless-field" type="text" maxlength="32" value="${esc(page.groupName)}" placeholder="${esc(tr("选填，留空自动命名", "Optional, auto-named if empty"))}" />
+              </div>
+            </div>
+            <div class="ios-section">
+              <div class="ios-section-header"><span>${esc(tr("协作模式", "Collaboration Mode"))}</span></div>
+              <div class="ios-group">
+                ${workflows
+                  .map(
+                    (w) => `
+                      <button class="ios-row no-icon" type="button" data-ios-ms-workflow="${w.id}">
+                        <div class="ios-row-body">
+                          <div class="ios-row-title">${esc(w.title)}</div>
+                          <div class="ios-row-sub">${esc(w.sub)}</div>
+                        </div>
+                        ${page.workflowMode === w.id ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
+                      </button>
+                    `
+                  )
+                  .join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
     }
-
-    const workflows: Array<{ id: GroupWorkflowMode; title: string; sub: string }> = [
-      { id: "parallel", title: tr("并行回答", "Parallel"), sub: tr("所有成员同时独立回复，横向对比视角", "All members answer independently") },
-      { id: "review", title: tr("交叉评审", "Cross-review"), sub: tr("先各自作答，再互相查漏补缺并汇总", "Answer then cross-review and summarize") },
-      { id: "a2a_relay", title: tr("A2A 接力", "A2A Relay"), sub: tr("按顺序接力完善上一位输出", "Sequential relay across members") },
-    ];
-    return `
-      <div class="ios-pushed-backdrop"></div>
-      <div id="ios-multiselect-page" class="ios-pushed-page" role="dialog" aria-modal="true" aria-label="${esc(tr("群聊设置", "Group Settings"))}">
-        <div class="ios-navbar inline-fixed scrolled">
-          <div class="ios-navbar-left">
-            <button id="ios-ms-back-step-btn" class="ios-nav-btn back" type="button">${IOS_ICONS.back}<span>${esc(tr("选择成员", "Members"))}</span></button>
-          </div>
-          <div class="ios-navbar-title">${esc(tr("群聊设置", "Group Settings"))}</div>
-          <div class="ios-navbar-right">
-            <button id="ios-ms-commit-btn" class="ios-nav-pill-btn tnum" type="button" ${canSubmit ? "" : "disabled"}>${esc(tr(`完成 (${selCount})`, `Create (${selCount})`))}</button>
-          </div>
-        </div>
-        <div class="ios-scroll ios-ms-scroll" data-ios-dismiss-kb="1">
-          ${page.error ? `<div class="ios-section"><div class="update-error-box" role="alert">${esc(page.error)}</div></div>` : ""}
-          <div class="ios-section">
-            <div class="ios-section-header"><span>${esc(tr(`已选成员（${selCount} 位）`, `${selCount} selected members`))}</span></div>
-            <div class="ios-group">
-              <button id="ios-ms-reopen-pick-btn" class="ios-row no-icon" type="button">
-                <div class="cg-preview-avatars">${previewMembers.map((t) => `<span class="cg-mini-av">${esc(t)}</span>`).join("")}</div>
-                <div class="ios-row-body ios-ms-preview-body">
-                  <div class="ios-row-title">${esc(tr(`${selCount} 位成员`, `${selCount} members`))}</div>
-                  <div class="ios-row-sub">${esc(tr("返回可增减成员", "Go back to adjust members"))}</div>
-                </div>
-                ${IOS_ICONS.chevron}
-              </button>
-            </div>
-          </div>
-          <div class="ios-section">
-            <div class="ios-section-header"><span>${esc(tr("群名称", "Group Name"))}</span></div>
-            <div class="ios-group ios-ms-input-card">
-              <input id="ios-ms-group-name" class="modal-input ios-ms-borderless-field" type="text" maxlength="32" value="${esc(page.groupName)}" placeholder="${esc(tr("选填，留空自动命名", "Optional, auto-named if empty"))}" />
-            </div>
-          </div>
-          <div class="ios-section">
-            <div class="ios-section-header"><span>${esc(tr("协作模式", "Collaboration Mode"))}</span></div>
-            <div class="ios-group">
-              ${workflows
-                .map(
-                  (w) => `
-                    <button class="ios-row no-icon" type="button" data-ios-ms-workflow="${w.id}">
-                      <div class="ios-row-body">
-                        <div class="ios-row-title">${esc(w.title)}</div>
-                        <div class="ios-row-sub">${esc(w.sub)}</div>
-                      </div>
-                      ${page.workflowMode === w.id ? `<span class="ios-ms-check-icon">${IOS_ICONS.check}</span>` : ""}
-                    </button>
-                  `
-                )
-                .join("")}
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
   }
 
   // Step 1: QQ-style multi-select contact picker
@@ -806,7 +808,7 @@ export function renderIosMultiSelectPage(opts: {
 
   return `
     <div class="ios-pushed-backdrop"></div>
-    <div id="ios-multiselect-page" class="ios-pushed-page" role="dialog" aria-modal="true" aria-label="${esc(isBatch ? tr("一键群发", "Broadcast") : tr("发起群聊", "New Group Chat"))}">
+    <div id="ios-multiselect-page" class="ios-pushed-page" data-ios-page-key="ms-pick:${page.mode}" role="dialog" aria-modal="true" aria-label="${esc(isBatch ? tr("一键群发", "Broadcast") : tr("发起群聊", "New Group Chat"))}">
       <div class="ios-navbar inline-fixed scrolled">
         <div class="ios-navbar-left">
           <button id="ios-ms-cancel-btn" class="ios-nav-btn" type="button">${esc(tr("取消", "Cancel"))}</button>
@@ -874,6 +876,7 @@ export function renderIosMultiSelectPage(opts: {
         }
       </div>
     </div>
+    ${configOverlayHtml}
   `;
 }
 
@@ -928,6 +931,27 @@ function collectRealMedia(messages: GroupChatMessage[]): {
   return { images, files };
 }
 
+export type IosDirectChatSettingsMeta = {
+  displayName: string;
+  providerLabel: string;
+  avatarHtml: string;
+  isExternal: boolean;
+  isLocalBrain?: boolean;
+  isRemoteHost?: boolean;
+  canSwitchWebView: boolean;
+  isCue: boolean;
+  isDot: boolean;
+  isGemini: boolean;
+  isXiaodou: boolean;
+  supportsLogout: boolean;
+  archivedTopicsCount: number;
+  hasMessages: boolean;
+  canNewTopic: boolean;
+  isAuthenticated: boolean;
+  statusText: string;
+  busy?: boolean;
+};
+
 export function renderIosChatSettingsPage(opts: {
   state: ManagerSnapshot;
   mode: "direct" | "group";
@@ -938,7 +962,8 @@ export function renderIosChatSettingsPage(opts: {
   sharedFilesCount?: number;
   knowledgeCount?: number;
   memberAvatarGridHtml?: string;
-  confirmAction?: "new-topic" | "clear" | "delete" | null;
+  directMeta?: IosDirectChatSettingsMeta;
+  confirmAction?: "new-topic" | "clear" | "delete" | "logout" | null;
 }): string {
   const {
     state,
@@ -950,6 +975,7 @@ export function renderIosChatSettingsPage(opts: {
     sharedFilesCount = 0,
     knowledgeCount = 0,
     memberAvatarGridHtml = "",
+    directMeta,
     confirmAction = null,
   } = opts;
   const tr = (zh: string, en: string) => (english ? en : zh);
@@ -980,6 +1006,23 @@ export function renderIosChatSettingsPage(opts: {
     : "";
 
   const title = isGroup ? tr("群聊设置", "Group Settings") : tr("聊天设置", "Chat Settings");
+  const dmDisplayName = directMeta?.displayName || acc?.alias || pid;
+  const dmIsExternal = directMeta?.isExternal ?? (pid === "api" || pid === "cli");
+  const dmIsAuthenticated = directMeta?.isAuthenticated ?? acc?.authState === "authenticated";
+  const dmStatusText =
+    directMeta?.statusText ||
+    (dmIsExternal
+      ? tr("直连成员", "Direct Agent")
+      : dmIsAuthenticated
+        ? tr("已登录", "Signed in")
+        : tr("未登录", "Signed out"));
+  const dmProviderLabel = directMeta?.providerLabel || pid;
+  const dmCanNewTopic =
+    directMeta?.canNewTopic ?? (messages.length > 0 || Boolean(directRec?.threadUrl));
+  const dmArchivedCount = directMeta?.archivedTopicsCount ?? (directRec?.archivedTopics?.length ?? 0);
+  const dmBusy = Boolean(directMeta?.busy);
+  const dmSupportsLogout =
+    directMeta?.supportsLogout ?? (pid === "cue" || pid === "xiaodou" || pid === "dot" || pid === "gemini");
 
   let confirmOverlayHtml = "";
   if (confirmAction === "new-topic" && isGroup) {
@@ -1028,6 +1071,21 @@ export function renderIosChatSettingsPage(opts: {
         </div>
       </div>
     `;
+  } else if (confirmAction === "logout" && !isGroup && dmSupportsLogout) {
+    confirmOverlayHtml = `
+      <div class="ios-as-backdrop" data-ios-as-backdrop="1">
+        <div class="ios-as-card">
+          <div class="ios-as-head">
+            <div class="ios-as-title">${esc(tr("退出当前账号", "Sign Out of Account"))}</div>
+            <div class="ios-as-msg">${esc(tr(`确认退出「${dmDisplayName}」？本地授权凭证将被清除，需重新登录后才能继续对话。`, `Sign out of "${dmDisplayName}"? Local credentials will be cleared until you sign in again.`))}</div>
+          </div>
+          <button id="ios-cs-logout-confirm-btn" class="ios-as-btn destructive" type="button">${esc(tr("确认退出", "Sign Out"))}</button>
+        </div>
+        <div class="ios-as-card">
+          <button id="ios-cs-as-cancel-btn" class="ios-as-btn cancel" type="button">${esc(tr("取消", "Cancel"))}</button>
+        </div>
+      </div>
+    `;
   }
 
   if (grp) {
@@ -1038,11 +1096,15 @@ export function renderIosChatSettingsPage(opts: {
       </button>`;
     const workflow=grp.workflowMode==="review"?tr("交叉评审","Review"):grp.workflowMode==="a2a_relay"?tr("A2A 接力","Relay"):grp.workflowMode==="commander"?tr("指挥官","Commander"):tr("并行回答","Parallel");
     return `<div class="ios-pushed-backdrop"></div>
-      <div id="ios-chat-settings-page" class="ios-pushed-page im-info" role="dialog" aria-modal="true" aria-label="${esc(tr("群聊信息","Group info"))}">
-        ${renderIosNavbar({title:tr("群聊信息","Group info"),backLabel:tr("群聊","Back"),backId:"ios-chat-settings-back-btn",inlineFixed:true,
-          rightHtml:`<button class="ios-nav-btn" type="button" id="ios-cs-edit-group-btn" data-cs-group-id="${esc(key)}">${esc(tr("编辑","Edit"))}</button>`})}
+      <div id="ios-chat-settings-page" class="ios-pushed-page im-info" data-ios-page-key="chat-settings:group:${esc(key)}" role="dialog" aria-modal="true" aria-label="${esc(tr("群聊信息","Group info"))}">
+        ${renderIosRoomNavbar({
+          title: tr("群聊信息", "Group info"),
+          backLabel: tr("返回群聊", "Back to group"),
+          backId: "ios-chat-settings-back-btn",
+          rightHtml: `<button class="im-room-action" type="button" id="ios-cs-edit-group-btn" data-cs-group-id="${esc(key)}">${esc(tr("编辑", "Edit"))}</button>`,
+        })}
         <div class="ios-scroll">
-          <div class="im-profile">${lakeArt}${memberAvatarGridHtml}<strong>${esc(grp.name)}</strong>
+          <div class="im-profile">${memberAvatarGridHtml}<strong>${esc(grp.name)}</strong>
             <span>${grp.members.length} ${esc(tr("位成员","members"))}</span>
           </div>
           <div class="ios-section"><div class="ios-group">
@@ -1075,30 +1137,49 @@ export function renderIosChatSettingsPage(opts: {
         </div>${confirmOverlayHtml}
       </div>`;
   }
+  const directRow = (
+    id: string,
+    icon: string,
+    text: string,
+    optsRow?: { sub?: string; detail?: string; disabled?: boolean; danger?: boolean; noChevron?: boolean }
+  ) => `
+    <button id="${id}" class="ios-row ${optsRow?.danger ? "ios-row-danger" : ""}" type="button" ${optsRow?.disabled ? "disabled" : ""}>
+      <span class="ios-row-icon mono">${icon}</span>
+      <div class="ios-row-body">
+        <div class="ios-row-title">${esc(text)}</div>
+        ${optsRow?.sub ? `<div class="ios-row-sub">${esc(optsRow.sub)}</div>` : ""}
+      </div>
+      ${optsRow?.detail ? `<span class="ios-row-detail tnum">${esc(optsRow.detail)}</span>` : ""}
+      ${optsRow?.noChevron ? "" : IOS_ICONS.chevron}
+    </button>`;
+
+  const showAuthSection =
+    !dmIsExternal && (Boolean(directMeta?.isCue) || Boolean(directMeta?.isDot) || Boolean(directMeta?.isGemini));
+
   return `
     <div class="ios-pushed-backdrop"></div>
-    <div id="ios-chat-settings-page" class="ios-pushed-page" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-      ${renderIosNavbar({
+    <div id="ios-chat-settings-page" class="ios-pushed-page im-info" data-ios-page-key="chat-settings:${mode}:${esc(key)}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      ${renderIosRoomNavbar({
         title,
         backLabel: tr("返回", "Back"),
         backId: "ios-chat-settings-back-btn",
-        inlineFixed: true,
       })}
       <div class="ios-scroll ios-ms-scroll">
-        ${
-          !isGroup && acc
-            ? `<div class="ios-section">
-                <div class="ios-group">
-                  <button id="ios-cs-open-profile-btn" class="ios-row no-icon" type="button" data-cs-pid="${esc(acc.providerId)}" data-cs-uuid="${esc(acc.uuid)}">
+        <div class="ios-section">
+          <div class="ios-group">
+            ${
+              !dmIsExternal && acc
+                ? `<button id="ios-cs-open-profile-btn" class="ios-row" type="button" data-cs-pid="${esc(acc.providerId)}" data-cs-uuid="${esc(acc.uuid)}">
+                    <span class="ios-cs-profile-av">${directMeta?.avatarHtml || ""}</span>
                     <div class="ios-row-body">
-                      <div class="ios-row-title">${esc(acc.alias)}</div>
-                      <div class="ios-row-sub">${esc(acc.authState === "authenticated" ? tr("已登录", "Signed in") : tr("未登录", "Signed out"))}</div>
+                      <div class="ios-row-title">${esc(dmDisplayName)}</div>
+                      <div class="ios-row-sub">${esc(`${dmProviderLabel} · ${dmStatusText}`)}</div>
                     </div>
                     <span class="ios-row-detail">${esc(tr("账号资料", "Profile"))}</span>
                     ${IOS_ICONS.chevron}
                   </button>
                   ${
-                    acc.authState === "authenticated"
+                    dmIsAuthenticated
                       ? `<button id="ios-cs-start-group-btn" class="ios-row" type="button" data-cs-pid="${esc(acc.providerId)}" data-cs-uuid="${esc(acc.uuid)}">
                           <span class="ios-row-icon mono">${IOS_ICONS.plus}</span>
                           <div class="ios-row-body">
@@ -1108,11 +1189,39 @@ export function renderIosChatSettingsPage(opts: {
                           ${IOS_ICONS.chevron}
                         </button>`
                       : ""
-                  }
-                </div>
-              </div>`
-            : ""
-        }
+                  }`
+                : `<div class="ios-row static">
+                    <span class="ios-cs-profile-av">${directMeta?.avatarHtml || ""}</span>
+                    <div class="ios-row-body">
+                      <div class="ios-row-title">${esc(dmDisplayName)}</div>
+                      <div class="ios-row-sub">${esc(`${dmProviderLabel} · ${dmStatusText}`)}</div>
+                    </div>
+                  </div>`
+            }
+          </div>
+        </div>
+
+        <div class="ios-section">
+          <div class="ios-section-header"><span>${esc(tr("会话工具", "Tools"))}</span></div>
+          <div class="ios-group">
+            ${directRow("ios-cs-direct-search-btn", IOS_ICONS.search, tr("查找聊天记录", "Search Messages"))}
+            ${directRow("ios-cs-direct-new-topic-btn", IOS_ICONS.plus, tr("开启新对话", "New Conversation"), {
+              sub: tr("归档当前对话并开始新话题", "Archive current chat and start fresh"),
+              disabled: !dmCanNewTopic || dmBusy,
+            })}
+            ${
+              dmArchivedCount > 0
+                ? directRow("ios-cs-direct-topics-btn", IOS_ICONS.clock, tr("历史话题", "Past Topics"), {
+                    detail: tr(`${dmArchivedCount} 个`, `${dmArchivedCount}`),
+                  })
+                : ""
+            }
+            ${directRow("ios-cs-direct-export-btn", IOS_ICONS.fileLock, tr("导出 Markdown", "Export Markdown"), {
+              disabled: messages.length === 0,
+            })}
+          </div>
+        </div>
+
         <div class="ios-section">
           <div class="ios-section-header"><span>${esc(tr("聊天内容", "Shared Media"))}</span></div>
           <div class="ios-group">
@@ -1139,19 +1248,148 @@ export function renderIosChatSettingsPage(opts: {
               <div class="ios-row-body"><div class="ios-row-title">${esc(tr("设为置顶", "Pin Conversation"))}</div></div>
               <button id="ios-cs-pin-toggle" class="ios-switch ${pinned ? "on" : ""}" role="switch" aria-checked="${pinned}" type="button"></button>
             </div>
+            ${
+              !dmIsExternal
+                ? directRow("ios-cs-direct-refresh-btn", IOS_ICONS.refresh, tr("刷新状态与额度", "Refresh Status & Quota"), {
+                    disabled: dmBusy,
+                    noChevron: true,
+                  })
+                : ""
+            }
+            ${
+              directMeta?.canSwitchWebView
+                ? directRow("ios-cs-direct-webview-btn", IOS_ICONS.globe, tr("切换为网页模式", "Switch to Web View"), {
+                    sub: tr("使用隔离网页处理授权确认或完整功能", "Use isolated web view for full features"),
+                    disabled: dmBusy,
+                  })
+                : ""
+            }
+            ${
+              !directMeta?.isRemoteHost
+                ? directRow(
+                    "ios-cs-direct-edit-btn",
+                    IOS_ICONS.sliders,
+                    dmIsExternal ? tr("接口与模型配置", "API / CLI Configuration") : tr("出口节点与账号配置", "Proxy & Account Settings"),
+                    {
+                      sub: dmIsExternal
+                        ? tr("修改地址、模型、头像或本地命令", "Edit endpoint, model, avatar, or CLI")
+                        : tr("代理池、Cookie 状态与分组", "Proxy pool, cookies, and group"),
+                      disabled: dmBusy,
+                    }
+                  )
+                : ""
+            }
           </div>
         </div>
+
+        ${
+          showAuthSection
+            ? `<div class="ios-section">
+                <div class="ios-section-header"><span>${esc(tr("授权与登录", "Authorization"))}</span></div>
+                <div class="ios-group">
+                  ${
+                    directMeta?.isCue
+                      ? `${directRow("ios-cs-direct-cue-login-btn", IOS_ICONS.shield, tr("重新授权登录", "Re-authorize Sign In"), { disabled: dmBusy })}
+                         ${directRow("ios-cs-direct-cue-paste-btn", IOS_ICONS.copy, tr("粘贴 Token / Cookie", "Paste Token / Cookie"), { disabled: dmBusy })}`
+                      : ""
+                  }
+                  ${
+                    directMeta?.isDot
+                      ? `${directRow("ios-cs-direct-dot-login-btn", IOS_ICONS.shield, tr("重新授权登录", "Re-authorize Sign In"), { disabled: dmBusy })}
+                         ${directRow("ios-cs-direct-dot-paste-btn", IOS_ICONS.copy, tr("粘贴回调 / Token", "Paste Callback / Token"), { disabled: dmBusy })}`
+                      : ""
+                  }
+                  ${
+                    directMeta?.isGemini
+                      ? `${directRow("ios-cs-direct-gemini-open-btn", IOS_ICONS.globe, tr("在外部浏览器打开", "Open in Browser"), { disabled: dmBusy })}
+                         ${directRow("ios-cs-direct-gemini-paste-btn", IOS_ICONS.copy, tr("导入 / 更新 Cookie", "Import / Update Cookie"), { disabled: dmBusy })}`
+                      : ""
+                  }
+                </div>
+              </div>`
+            : ""
+        }
 
         <div class="ios-section">
           <div class="ios-group">
             <button id="ios-cs-clear-btn" class="ios-row no-icon ios-row-danger" type="button" ${messages.length === 0 ? "disabled" : ""}>
-              <div class="ios-row-body"><div class="ios-row-title">${esc(isGroup ? tr("清空群聊记录", "Clear Group Messages") : tr("清空聊天记录", "Clear Messages"))}</div></div>
+              <div class="ios-row-body"><div class="ios-row-title">${esc(tr("清空聊天记录", "Clear Messages"))}</div></div>
               <span class="ios-row-detail tnum">${messages.length}</span>
             </button>
-                      </div>
+            ${
+              dmSupportsLogout
+                ? `<button id="ios-cs-direct-logout-btn" class="ios-row no-icon ios-row-danger" type="button" ${dmBusy ? "disabled" : ""}>
+                    <div class="ios-row-body"><div class="ios-row-title">${esc(tr("退出当前账号", "Sign Out of Account"))}</div></div>
+                  </button>`
+                : ""
+            }
+          </div>
         </div>
       </div>
       ${confirmOverlayHtml}
+    </div>
+  `;
+}
+
+export function renderIosDirectTopicsPage(opts: {
+  key: string;
+  activeTitle: string;
+  activeCount: number;
+  topics: Array<{ id: string; title: string; count: number; timeLabel: string }>;
+  english: boolean;
+  busy?: boolean;
+}): string {
+  const { key, activeTitle, activeCount, topics, english, busy = false } = opts;
+  const tr = (zh: string, en: string) => (english ? en : zh);
+  return `
+    <div class="ios-pushed-backdrop ios-direct-topics-backdrop"></div>
+    <div id="ios-direct-topics-page" class="ios-pushed-page" data-ios-page-key="direct-topics:${esc(key)}" role="dialog" aria-modal="true" aria-label="${esc(tr("历史话题", "Past Topics"))}">
+      ${renderIosRoomNavbar({
+        title: tr("历史话题", "Past Topics"),
+        backLabel: tr("返回聊天设置", "Back to Chat Settings"),
+        backId: "ios-direct-topics-back-btn",
+        disabled: busy,
+      })}
+      <div class="ios-scroll ios-ms-scroll">
+        <div class="ios-section">
+          <div class="ios-section-header"><span>${esc(tr("当前对话", "Current Topic"))}</span></div>
+          <div class="ios-group">
+            <div class="ios-row static no-icon">
+              <div class="ios-row-body">
+                <div class="ios-row-title">${esc(activeTitle)}</div>
+                <div class="ios-row-sub tnum">${esc(tr(`进行中 · ${activeCount} 条消息`, `Active · ${activeCount} messages`))}</div>
+              </div>
+              ${
+                activeCount > 0
+                  ? `<button class="ios-diag-link-btn ios-topic-del-btn" data-ios-delete-topic-id="__current__" type="button" ${busy ? "disabled" : ""}>${esc(tr("清空", "Clear"))}</button>`
+                  : ""
+              }
+            </div>
+          </div>
+        </div>
+        <div class="ios-section">
+          <div class="ios-section-header"><span>${esc(tr(`已归档话题（${topics.length}）`, `Archived Topics (${topics.length})`))}</span></div>
+          <div class="ios-group">
+            ${
+              topics.length > 0
+                ? topics
+                    .map(
+                      (tp) => `
+                        <div class="ios-row no-icon ios-topic-row">
+                          <button class="ios-topic-pick-btn" data-ios-switch-topic-id="${esc(tp.id)}" type="button" ${busy ? "disabled" : ""}>
+                            <div class="ios-row-title">${esc(tp.title)}</div>
+                            <div class="ios-row-sub tnum">${esc(tr(`${tp.timeLabel} · ${tp.count} 条消息`, `${tp.timeLabel} · ${tp.count} messages`))}</div>
+                          </button>
+                          <button class="ios-topic-del-btn" data-ios-delete-topic-id="${esc(tp.id)}" type="button" aria-label="${esc(tr("删除话题", "Delete topic"))}" ${busy ? "disabled" : ""}>${IOS_ICONS.trash}</button>
+                        </div>
+                      `
+                    )
+                    .join("")
+                : `<div class="ios-row static no-icon"><div class="ios-row-body ios-ms-empty-body"><div class="ios-row-title ios-ms-empty-title">${esc(tr("暂无历史话题", "No archived topics"))}</div></div></div>`
+            }
+          </div>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -1177,12 +1415,11 @@ export function renderIosChatMediaPage(opts: {
 
   return `
     <div class="ios-pushed-backdrop"></div>
-    <div id="ios-chat-media-page" class="ios-pushed-page" role="dialog" aria-modal="true" aria-label="${esc(tr("图片与文件", "Images & Files"))}">
-      ${renderIosNavbar({
+    <div id="ios-chat-media-page" class="ios-pushed-page" data-ios-page-key="chat-media:${mode}:${esc(key)}" role="dialog" aria-modal="true" aria-label="${esc(tr("图片与文件", "Images & Files"))}">
+      ${renderIosRoomNavbar({
         title: tr("图片与文件", "Images & Files"),
-        backLabel: isGroup ? tr("返回", "Back") : tr("聊天设置", "Chat Settings"),
+        backLabel: isGroup ? tr("返回群聊信息", "Back to Group Info") : tr("返回聊天设置", "Back to Chat Settings"),
         backId: "ios-chat-media-back-btn",
-        inlineFixed: true,
       })}
       <div class="ios-scroll ios-ms-pick-scroll">
         <div class="ios-media-seg-wrap">
