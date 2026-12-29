@@ -215,7 +215,7 @@
 .im-room.im-room-pushed>.im-room-title {justify-self:center}
 .im-room.im-room-pushed>.im-room-action {justify-self:end;width:auto;height:44px;padding:0 16px;color:var(--im-accent);font:500 calc(16px * var(--im-scale))/1 var(--ios-font-sans)}
 .im-room.im-room-pushed>.im-room-spacer {width:44px;height:44px;justify-self:end}
-:root[data-platform=ios] .im-room-top-fade {position:absolute;top:0;left:0;right:0;height:calc(env(safe-area-inset-top,0px) + 64px);z-index:6;pointer-events:none;background:linear-gradient(to bottom,var(--im-top-fade-solid) 0%,var(--im-top-fade-solid) 52%,var(--im-top-fade-mid) 78%,var(--im-top-fade-zero) 100%)}
+:root[data-platform=ios] .im-room-top-fade {position:absolute;top:0;left:0;right:0;height:calc(env(safe-area-inset-top,0px) + 74px);z-index:6;pointer-events:none;background:linear-gradient(to bottom,var(--im-top-fade-solid) 0%,var(--im-top-fade-solid) 66%,var(--im-top-fade-mid) 84%,var(--im-top-fade-zero) 100%)}
 :root[data-platform=ios] .im-history {--im-top-fade-solid:rgba(255,255,255,.97);--im-top-fade-mid:rgba(255,255,255,.82);--im-top-fade-zero:rgba(255,255,255,0)}
 :root[data-platform=ios][data-theme="dark"] .im-history {--im-top-fade-solid:rgba(0,0,0,.97);--im-top-fade-mid:rgba(0,0,0,.82);--im-top-fade-zero:rgba(0,0,0,0)}
 :root[data-platform=ios] .wx-mobile .im-thread > .im-room {position:absolute;top:0;left:0;right:0;z-index:7;pointer-events:none}

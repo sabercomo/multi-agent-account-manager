@@ -6666,9 +6666,13 @@
 }
 
 :root[data-platform="ios"] .ios-gk-textarea.code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, "SF Mono", Menlo, "PingFang SC", "Hiragino Sans GB", monospace;
   font-size: 13px;
   min-height: 164px;
+}
+
+:root[data-platform="ios"] .ios-gk-textarea.is-compact {
+  min-height: 84px;
 }
 
 :root[data-platform="ios"] .ios-note-textarea {

@@ -18476,7 +18476,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                     ${saving ? "disabled" : ""}
                   />
                   <textarea
-                    class="ios-gk-textarea ios-field-sep-top"
+                    class="ios-gk-textarea is-compact ios-field-sep-top"
                     rows="3"
                     maxlength="4000"
                     data-worknote-provider="${escapeHtml(m.providerId)}"
@@ -20544,7 +20544,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                               <button class="ios-row no-icon ios-note-row" type="button" data-open-note-id="${escapeHtml(n.id)}">
                                 <div class="ios-row-body">
                                   <div class="ios-note-row-head">
-                                    <span class="ios-row-title">${n.pinned ? "📌 " : ""}${escapeHtml(n.title || t("未命名笔记"))}</span>
+                                    <span class="ios-row-title">${n.pinned ? "★ " : ""}${escapeHtml(n.title || t("未命名笔记"))}</span>
                                     <span class="ios-row-detail tnum">${escapeHtml(formatShortTime(n.updatedAtMs))}</span>
                                   </div>
                                   <div class="ios-row-sub">${escapeHtml(n.content.replace(/\s+/g, " ").trim().slice(0, 100) || t("空白内容"))}</div>
@@ -29393,9 +29393,10 @@ function render(): void {
       returnPage.querySelector("#modal-cancel-btn")?.removeAttribute("id");
       returnPage.querySelector(".chat-tray-panel")?.remove();
       returnPage.querySelector(".chat-plus-btn.open")?.classList.remove("open");
-      const activeModalEl = root.querySelector("#ios-modal-slot > .inline-modal, .wx-mobile > .inline-modal");
-      if (activeModalEl) activeModalEl.before(returnPage);
-      else (root.querySelector("#ios-modal-slot") ?? root.querySelector(".wx-mobile"))?.append(returnPage);
+      const modalHost = root.querySelector("#ios-modal-slot") ?? root.querySelector(".wx-mobile");
+      const firstForeground = modalHost?.firstElementChild ?? null;
+      if (firstForeground) firstForeground.before(returnPage);
+      else modalHost?.append(returnPage);
     }
     // Priority 1: Draggable bottom sheets (always topmost above pushed pages)
     const actionSheet = root.querySelector<HTMLElement>(".ios-as-backdrop");
