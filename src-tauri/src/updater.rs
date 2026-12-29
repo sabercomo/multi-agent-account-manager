@@ -314,7 +314,19 @@ struct GithubAsset {
 }
 
 fn clean_version(raw: &str) -> &str {
-  let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+  let mut source = raw.trim();
+  if let Some(pos) = source.find(['v', 'V']) {
+    if pos > 0 {
+      let rest = &source[pos + 1..];
+      let prefix_ok = source[..pos]
+        .chars()
+        .all(|c| c.is_ascii_alphabetic() || c == '-' || c == '_');
+      if prefix_ok && rest.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        source = &source[pos..];
+      }
+    }
+  }
+  let trimmed = source.trim_start_matches(['v', 'V']);
   const SUFFIX: &str = "-community";
   let without_community = if trimmed.len() >= SUFFIX.len()
     && trimmed[trimmed.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX)
@@ -2494,6 +2506,7 @@ mod tests {
     assert_eq!(clean_version("v0.9.16-community"), "0.9.16");
     assert_eq!(clean_version("V0.9.16-COMMUNITY"), "0.9.16");
     assert_eq!(clean_version("v0.9.19-redesign.1"), "0.9.19");
+    assert_eq!(clean_version("ios-v0.9.18-redesign.1"), "0.9.18");
     assert_eq!(clean_version("v0.9.19-redesign.12"), "0.9.19");
     assert!(is_newer_version("0.9.15", "v0.9.16-community"));
     assert!(!is_newer_version("0.9.16", "v0.9.16-community"));

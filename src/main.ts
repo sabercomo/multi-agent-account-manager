@@ -12210,12 +12210,39 @@ function formatProgressSummary(evt: UpdateProgressEvent): string {
   return pct || transferred;
 }
 
+const FORK_COMMUNITY_ASSET_NAMES = new Set([
+  "account-manager-macos-t3-arm64.zip",
+  "account-manager-windows-t3-x64-setup.exe",
+  "account-manager-ios-unsigned.ipa",
+]);
+
+function isTrustedForkReleaseUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.hostname.toLowerCase() !== "github.com") return false;
+    return parsed.pathname
+      .toLowerCase()
+      .startsWith("/sabercomo/multi-agent-account-manager/releases/");
+  } catch {
+    return false;
+  }
+}
+
 function isCommunityAssetRef(url?: string | null, filename?: string | null): boolean {
-  if (filename && /community/i.test(filename)) return true;
   const cleanUrl = (url || "").trim();
-  if (!cleanUrl) return false;
-  if (/-community\//i.test(cleanUrl)) return true;
-  return /\/[^/?#]*community[^/?#]*(?:[?#]|$)/i.test(cleanUrl);
+  if (cleanUrl) {
+    if (!isTrustedForkReleaseUrl(cleanUrl)) return false;
+  }
+  const name = (
+    filename && filename.trim()
+      ? filename
+      : cleanUrl.split(/[?#]/)[0].split("/").pop() || ""
+  )
+    .trim()
+    .toLowerCase();
+  if (name.includes("community")) return true;
+  return FORK_COMMUNITY_ASSET_NAMES.has(name);
 }
 
 function inferCurrentEdition(res?: UpdateCheckResult | null): "official" | "community" {
@@ -13071,6 +13098,11 @@ function renderUpdateModal(): string {
       : `<button id="update-recheck-btn" class="ios-btn-primary" type="button" ${disablePrimary ? "disabled" : ""}>${
           updateState.checking ? t("检查中...") : t("重新检查")
         }</button>`;
+    const iosRecheckBtn = canInstall
+      ? `<button id="update-recheck-btn" class="ios-btn-secondary" type="button" ${disablePrimary ? "disabled" : ""}>${
+          updateState.checking ? t("检查中...") : t("重新检查")
+        }</button>`
+      : "";
     const noteText = res?.releaseNotes?.trim() || "";
     const iosProgressPct =
       showProgress && prog && prog.percent !== null
@@ -13081,7 +13113,7 @@ function renderUpdateModal(): string {
         <div class="ios-pushed-backdrop"></div>
         <div class="ios-pushed-page ios-account-form-page" id="ios-update-page" data-ios-page-key="update">
           ${renderIosNavbar({
-            title: t("检查更新"),
+            title: hasUpdate ? t("发现新版本") : t("检查更新"),
             backLabel: res?.forceUpdateRequired ? undefined : t("返回"),
             backId: res?.forceUpdateRequired ? undefined : "modal-cancel-btn",
             inlineFixed: true,
@@ -13134,9 +13166,9 @@ function renderUpdateModal(): string {
                       </div>
                       ${
                         res.filename
-                          ? `<div class="ios-row static no-icon">
-                              <div class="ios-row-body"><div class="ios-row-title">${tHtml("安装包")}</div></div>
-                              <span class="ios-row-detail tnum">${escapeHtml(res.filename)}</span>
+                          ? `<div class="ios-update-sha-row">
+                              <div class="ios-update-sha-label">${tHtml("安装包")}</div>
+                              <code class="ios-update-sha-value ios-update-asset-value">${escapeHtml(res.filename)}</code>
                             </div>`
                           : ""
                       }
@@ -13212,6 +13244,7 @@ function renderUpdateModal(): string {
             <div class="ios-section">
               <div class="ios-page-cta-stack">
                 ${iosPrimaryBtn}
+                ${iosRecheckBtn}
               </div>
             </div>
 
