@@ -48063,6 +48063,7 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (snapshot?.platform === "ios" && isIosGestureOrAnimActive()) {
+        deferIosRender(() => scheduleSyncIosViewport());
         return;
       }
       const vv = window.visualViewport;
