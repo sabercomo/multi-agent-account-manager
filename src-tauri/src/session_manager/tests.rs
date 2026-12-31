@@ -3033,14 +3033,29 @@
     );
     assert_eq!(pruned, vec![now - 2 * 86_400_000]);
 
-    let rel = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("约 3 天后重置"), now).unwrap();
-    assert!((rel as i64 - (now + 3 * 86_400_000) as i64).abs() < 2_000);
-    let iso = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("2026-12-31"), now);
-    assert!(iso.is_some());
-    let en = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("Dec 31"), now);
-    assert!(en.is_some());
-    let zh = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("12月31日"), now);
-    assert!(zh.is_some());
+    // Fixed reference time keeps absolute/relative/en/zh reset-date parsing deterministic.
+    let reset_now = 1_767_225_600_000u64; // 2026-01-01T00:00:00Z
+    let reset_dec31 = 1_798_675_200_000u64; // 2026-12-31T00:00:00Z
+    let rel = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("约 3 天后重置"), reset_now).unwrap();
+    assert_eq!(rel, reset_now + 3 * 86_400_000);
+    let rel_hours = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("约 2 小时后重置"), reset_now).unwrap();
+    assert_eq!(rel_hours, reset_now + 2 * 3_600_000);
+    let rel_minutes = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("约 30 分钟后重置"), reset_now).unwrap();
+    assert_eq!(rel_minutes, reset_now + 30 * 60_000);
+    let iso = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("2026-12-31"), reset_now);
+    assert_eq!(iso, Some(reset_dec31));
+    let slash = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("2026/12/31"), reset_now);
+    assert_eq!(slash, Some(reset_dec31));
+    let en = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("Dec 31"), reset_now);
+    assert_eq!(en, Some(reset_dec31));
+    let en_full = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("Dec 31, 2026"), reset_now);
+    assert_eq!(en_full, Some(reset_dec31));
+    let zh = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("12月31日"), reset_now);
+    assert_eq!(zh, Some(reset_dec31));
+    let past = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("2025-12-31"), reset_now);
+    assert_eq!(past, None);
+    let empty = super::accounts_proxy::parse_muse_weekly_reset_ms(Some("   "), reset_now);
+    assert_eq!(empty, None);
 
     let _ = std::fs::remove_dir_all(&temp_dir);
   }
