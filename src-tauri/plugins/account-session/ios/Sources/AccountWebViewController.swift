@@ -313,6 +313,30 @@ final class AccountSessionCoordinator {
     return controllerRef
   }
 
+  private static let embeddedWidgetHosts = [
+    "challenges.cloudflare.com",
+    "turnstile.cloudflare.com",
+    "hcaptcha.com",
+    "recaptcha.net",
+    "gstatic.com",
+    "stripe.com",
+    "js.stripe.com",
+    "metaaivm.com",
+    "novnc.com",
+    "livekit.cloud",
+    "browserbase.com",
+    "e2b.dev",
+    "e2b.app",
+    "daytona.io",
+  ]
+
+  func isEmbeddedWidgetHost(_ url: URL?) -> Bool {
+    guard let host = url?.host?.lowercased(), !host.isEmpty else { return false }
+    return Self.embeddedWidgetHosts.contains { clean in
+      host == clean || host.hasSuffix(".\(clean)")
+    }
+  }
+
   func hostMatchesAllowed(_ url: URL?, allowedHosts: [String]) -> Bool {
     guard let url = url,
           let scheme = url.scheme?.lowercased(),
@@ -324,10 +348,13 @@ final class AccountSessionCoordinator {
     if allowedHosts.contains("*") {
       return true
     }
-    return allowedHosts.contains { allowed in
+    if allowedHosts.contains(where: { allowed in
       let clean = allowed.lowercased()
       return host == clean || host.hasSuffix(".\(clean)")
+    }) {
+      return true
     }
+    return !isGoogleOAuthHost(url) && isEmbeddedWidgetHost(url)
   }
 
   func isGoogleOAuthHost(_ url: URL?) -> Bool {
@@ -647,6 +674,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   private let headerView = UIView()
   private let backButton = UIButton(type: .system)
   private let titleLabel = UILabel()
+  private let desktopModeButton = UIButton(type: .system)
   private let reloadButton = UIButton(type: .system)
   private let spinner = UIActivityIndicatorView(style: .medium)
   private let contentContainer = UIView()
@@ -662,11 +690,14 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   private var popupCommitted = false
   private var isConnectorOAuthPopup = false
   private var isConnectorOAuthMain = false
+  private var isCloudPopup = false
+  private var desktopModeEnabled: Bool
   private var pendingDismiss = false
   private var activeDownloads: [ObjectIdentifier: (download: AnyObject, file: URL?, hintName: String?, mimeType: String?)] = [:]
   private var jsDownloadSessions: [String: (fileUrl: URL, handle: FileHandle, filename: String, mimeType: String, totalBytes: Int64)] = [:]
   private let jsDownloadLock = NSLock()
 
+  private static let desktopModeDefaultsKey = "maam_ios_webview_desktop_mode"
   private static let maxJsDownloadBytes: Int64 = 256 * 1024 * 1024
 
   private static let downloadBridgeScript = #"""
@@ -676,30 +707,34 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     window.__maamIosDownloadInstalled = true;
     const objectUrls = new Map();
     const recent = new Map();
-    const createObjectURL = URL.createObjectURL.bind(URL);
-    const revokeObjectURL = URL.revokeObjectURL.bind(URL);
-    URL.createObjectURL = (obj) => {
-      const url = createObjectURL(obj);
-      if (obj instanceof Blob && obj.size <= 67108864) {
-        if (objectUrls.size >= 32) {
-          const oldest = objectUrls.keys().next().value;
-          if (oldest) objectUrls.delete(oldest);
+    const dlHost = (location.hostname || '').toLowerCase();
+    const skipObjectUrlHook = (window !== window.top) || ['muse.ai', 'museai.com', 'hatch.ai', 'meta.ai', 'metaaiusercontent.com', 'ecto1usercontent.com', 'metaaivm.com', 'novnc.com', 'livekit.cloud', 'browserbase.com', 'e2b.dev', 'e2b.app', 'daytona.io'].some((d) => dlHost === d || dlHost.endsWith('.' + d));
+    if (!skipObjectUrlHook) {
+      const createObjectURL = URL.createObjectURL.bind(URL);
+      const revokeObjectURL = URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL = (obj) => {
+        const url = createObjectURL(obj);
+        if (obj instanceof Blob && obj.size <= 67108864) {
+          if (objectUrls.size >= 32) {
+            const oldest = objectUrls.keys().next().value;
+            if (oldest) objectUrls.delete(oldest);
+          }
+          objectUrls.set(url, obj);
         }
-        objectUrls.set(url, obj);
-      }
-      return url;
-    };
-    URL.revokeObjectURL = (url) => {
-      const key = String(url);
-      if (objectUrls.has(key)) {
-        setTimeout(() => {
-          objectUrls.delete(key);
-          try { revokeObjectURL(key); } catch (_) {}
-        }, 15000);
-        return;
-      }
-      return revokeObjectURL(url);
-    };
+        return url;
+      };
+      URL.revokeObjectURL = (url) => {
+        const key = String(url);
+        if (objectUrls.has(key)) {
+          setTimeout(() => {
+            objectUrls.delete(key);
+            try { revokeObjectURL(key); } catch (_) {}
+          }, 15000);
+          return;
+        }
+        return revokeObjectURL(url);
+      };
+    }
     const shouldSkipDup = (key) => {
       const now = Date.now();
       const prev = recent.get(key) || 0;
@@ -825,15 +860,33 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     }
   }
 
-  private static var safariUserAgent: String {
-    if UIDevice.current.userInterfaceIdiom == .pad {
+  private static func userAgent(desktop: Bool) -> String {
+    if desktop {
       return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15"
     }
     return "Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1"
   }
 
+  private func isCloudBrowserProvider(_ id: String) -> Bool {
+    id == "muse" || id == "hark" || id == "cue"
+  }
+
+  private func updateDesktopModeButtonTitle() {
+    desktopModeButton.setTitle(
+      desktopModeEnabled
+        ? AccountSessionLanguage.text("移动", "Mobile")
+        : AccountSessionLanguage.text("桌面", "Desktop"),
+      for: .normal
+    )
+  }
+
   init(initialSpec: MobileAccountSessionSpec) {
     self.currentSpec = initialSpec
+    if UserDefaults.standard.object(forKey: Self.desktopModeDefaultsKey) != nil {
+      self.desktopModeEnabled = UserDefaults.standard.bool(forKey: Self.desktopModeDefaultsKey)
+    } else {
+      self.desktopModeEnabled = UIDevice.current.userInterfaceIdiom == .pad
+    }
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -1021,6 +1074,11 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     spinner.translatesAutoresizingMaskIntoConstraints = false
     headerView.addSubview(spinner)
 
+    desktopModeButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+    desktopModeButton.addTarget(self, action: #selector(handleDesktopModeTapped), for: .touchUpInside)
+    desktopModeButton.translatesAutoresizingMaskIntoConstraints = false
+    headerView.addSubview(desktopModeButton)
+
     reloadButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
     reloadButton.addTarget(self, action: #selector(handleReloadTapped), for: .touchUpInside)
     reloadButton.translatesAutoresizingMaskIntoConstraints = false
@@ -1069,7 +1127,10 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       reloadButton.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -12),
       reloadButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
 
-      spinner.trailingAnchor.constraint(equalTo: reloadButton.leadingAnchor, constant: -8),
+      desktopModeButton.trailingAnchor.constraint(equalTo: reloadButton.leadingAnchor, constant: -10),
+      desktopModeButton.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+      spinner.trailingAnchor.constraint(equalTo: desktopModeButton.leadingAnchor, constant: -8),
       spinner.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
 
       titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 8),
@@ -1118,7 +1179,9 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     staleResetDone = false
     hasConfirmedAuth = false
     isConnectorOAuthMain = false
+    isCloudPopup = false
     backButton.setTitle(AccountSessionLanguage.text("← 返回", "← Back"), for: .normal)
+    updateDesktopModeButtonTitle()
     reloadButton.setTitle(AccountSessionLanguage.text("刷新", "Refresh"), for: .normal)
     popupCloseButton.setTitle(AccountSessionLanguage.text("关闭弹窗", "Close"), for: .normal)
     titleLabel.text = AccountSessionLanguage.localizeTitle("\(spec.providerName) · \(spec.alias)")
@@ -1177,9 +1240,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     config.preferences.javaScriptCanOpenWindowsAutomatically = true
     if #available(iOS 14.0, *) {
       config.defaultWebpagePreferences.allowsContentJavaScript = true
-      if UIDevice.current.userInterfaceIdiom == .pad {
-        config.defaultWebpagePreferences.preferredContentMode = .desktop
-      }
+      config.defaultWebpagePreferences.preferredContentMode = desktopModeEnabled ? .desktop : .mobile
     } else {
       config.preferences.javaScriptEnabled = true
     }
@@ -1207,7 +1268,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     wv.uiDelegate = self
     wv.allowsBackForwardNavigationGestures = true
     wv.scrollView.keyboardDismissMode = .interactive
-    wv.customUserAgent = Self.safariUserAgent
+    wv.customUserAgent = Self.userAgent(desktop: desktopModeEnabled)
     wv.translatesAutoresizingMaskIntoConstraints = false
     contentContainer.addSubview(wv)
     NSLayoutConstraint.activate([
@@ -1462,6 +1523,28 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     dismiss(animated: true)
   }
 
+  @objc private func handleDesktopModeTapped() {
+    desktopModeEnabled.toggle()
+    UserDefaults.standard.set(desktopModeEnabled, forKey: Self.desktopModeDefaultsKey)
+    updateDesktopModeButtonTitle()
+    let ua = Self.userAgent(desktop: desktopModeEnabled)
+    for wv in [mainWebView, popupWebView].compactMap({ $0 }) {
+      wv.customUserAgent = ua
+      if #available(iOS 14.0, *) {
+        wv.configuration.defaultWebpagePreferences.preferredContentMode = desktopModeEnabled ? .desktop : .mobile
+      }
+    }
+    if let popup = popupWebView, !popupContainer.isHidden {
+      popup.reload()
+    } else if let wv = mainWebView {
+      if wv.url == nil, let entry = URL(string: currentSpec.entryUrl) {
+        wv.load(URLRequest(url: entry))
+      } else {
+        wv.reload()
+      }
+    }
+  }
+
   @objc private func handleReloadTapped() {
     if let popup = popupWebView, !popupContainer.isHidden {
       popup.reload()
@@ -1523,6 +1606,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
 
   private func closePopupWebView() {
     isConnectorOAuthPopup = false
+    isCloudPopup = false
     if let popup = popupWebView,
        popup.configuration.userContentController !== mainWebView?.configuration.userContentController {
       popup.configuration.userContentController.removeScriptMessageHandler(forName: "maamDownload")
@@ -1623,17 +1707,30 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       decisionHandler(.allow)
       return
     }
-    if currentSpec.providerId == "muse" && scheme == "https" {
-      if webView === popupWebView && (isConnectorOAuthPopup || isMuseConnectorOAuthUrl(url)) {
-        isConnectorOAuthPopup = true
+    if scheme == "https" {
+      if currentSpec.providerId == "muse" {
+        if webView === popupWebView && (isConnectorOAuthPopup || isMuseConnectorOAuthUrl(url)) {
+          isConnectorOAuthPopup = true
+          if let host = url.host {
+            popupDomainLabel.text = "🔒 \(host)"
+          }
+          decisionHandler(.allow)
+          return
+        }
+        if webView !== popupWebView && (isConnectorOAuthMain || isMuseConnectorOAuthUrl(url)) {
+          isConnectorOAuthMain = true
+          decisionHandler(.allow)
+          return
+        }
+      }
+      if isCloudBrowserProvider(currentSpec.providerId),
+         webView === popupWebView,
+         !AccountSessionCoordinator.shared.isGoogleOAuthHost(url),
+         (isCloudPopup || resolveSourceIsAllowed()) {
+        isCloudPopup = true
         if let host = url.host {
           popupDomainLabel.text = "🔒 \(host)"
         }
-        decisionHandler(.allow)
-        return
-      }
-      if webView !== popupWebView && (isConnectorOAuthMain || isMuseConnectorOAuthUrl(url)) {
-        isConnectorOAuthMain = true
         decisionHandler(.allow)
         return
       }
@@ -1668,9 +1765,14 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     )
     let isGoogleAuthSupport =
       currentSpec.providerId == "muse" && AccountSessionCoordinator.shared.isGoogleAuthSupportHost(response.url)
+    let isPopupView = (webView === popupWebView)
+    let cloudOrOAuthAllowed =
+      (isPopupView && isCloudPopup && !AccountSessionCoordinator.shared.isGoogleOAuthHost(response.url))
+      || (isPopupView && isConnectorOAuthPopup)
+      || (!isPopupView && isConnectorOAuthMain)
     let mime = response.mimeType?.lowercased() ?? ""
     let isHtmlMime = mime == "text/html" || mime == "application/xhtml+xml"
-    let externalNonHtml = navigationResponse.isForMainFrame && !targetIsAllowed && !isGoogleAuthSupport && !mime.isEmpty && !isHtmlMime
+    let externalNonHtml = navigationResponse.isForMainFrame && !targetIsAllowed && !isGoogleAuthSupport && !cloudOrOAuthAllowed && !mime.isEmpty && !isHtmlMime
     let directMediaResponse = navigationResponse.isForMainFrame && (
       shouldTreatUrlAsDirectDownload(response.url, isPopup: webView === popupWebView) ||
       (webView === popupWebView && !mime.isEmpty && !isHtmlMime && (mime.hasPrefix("image/") || mime.hasPrefix("video/") || mime.hasPrefix("audio/") || mime == "application/pdf"))
@@ -1684,7 +1786,8 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       decisionHandler(.download)
     } else if navigationResponse.isForMainFrame, scheme == "https",
               !targetIsAllowed,
-              !isGoogleAuthSupport {
+              !isGoogleAuthSupport,
+              !cloudOrOAuthAllowed {
       if webView === popupWebView && !popupCommitted {
         closePopupWebView()
       }
@@ -2102,7 +2205,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
   private func startNativeUrlDownload(_ url: URL, hintName: String, webView: WKWebView?) {
     if #available(iOS 14.5, *), let wv = webView {
       var req = URLRequest(url: url)
-      req.setValue(Self.safariUserAgent, forHTTPHeaderField: "User-Agent")
+      req.setValue(Self.userAgent(desktop: desktopModeEnabled), forHTTPHeaderField: "User-Agent")
       wv.startDownload(using: req) { [weak self] download in
         guard let self = self else { return }
         download.delegate = self
@@ -2161,10 +2264,12 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       return nil
     }
     closePopupWebView()
+    isCloudPopup = isCloudBrowserProvider(currentSpec.providerId)
+      && AccountSessionCoordinator.shared.hostMatchesAllowed(mainWebView?.url, allowedHosts: currentSpec.allowedHosts)
     configuration.allowsInlineMediaPlayback = true
     configuration.mediaTypesRequiringUserActionForPlayback = []
-    if #available(iOS 14.0, *), UIDevice.current.userInterfaceIdiom == .pad {
-      configuration.defaultWebpagePreferences.preferredContentMode = .desktop
+    if #available(iOS 14.0, *) {
+      configuration.defaultWebpagePreferences.preferredContentMode = desktopModeEnabled ? .desktop : .mobile
     }
     let sharesMainContentController =
       mainWebView?.configuration.userContentController === configuration.userContentController
@@ -2186,7 +2291,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     let popup = WKWebView(frame: .zero, configuration: configuration)
     popup.navigationDelegate = self
     popup.uiDelegate = self
-    popup.customUserAgent = Self.safariUserAgent
+    popup.customUserAgent = Self.userAgent(desktop: desktopModeEnabled)
     popup.translatesAutoresizingMaskIntoConstraints = false
     popupWebSlot.addSubview(popup)
     NSLayoutConstraint.activate([
@@ -2195,6 +2300,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       popup.trailingAnchor.constraint(equalTo: popupWebSlot.trailingAnchor),
       popup.bottomAnchor.constraint(equalTo: popupWebSlot.bottomAnchor),
     ])
+    view.layoutIfNeeded()
     popupWebView = popup
     popupCommitted = false
     popupDomainLabel.text = navigationAction.request.url?.host.map { "🔒 \($0)" }
@@ -2217,7 +2323,8 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     decisionHandler: @escaping (WKPermissionDecision) -> Void
   ) {
     let url = URL(string: "https://\(origin.host)")
-    if AccountSessionCoordinator.shared.hostMatchesAllowed(url, allowedHosts: currentSpec.allowedHosts) {
+    if AccountSessionCoordinator.shared.hostMatchesAllowed(url, allowedHosts: currentSpec.allowedHosts)
+      || (webView === popupWebView && isCloudPopup && !AccountSessionCoordinator.shared.isGoogleOAuthHost(url)) {
       decisionHandler(.prompt)
     } else {
       decisionHandler(.deny)

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-switch-plugin-direct-mode-topic"
+description = "Enables the switch_plugin_direct_mode_topic command without any pre-configured scope."
+commands.allow = ["switch_plugin_direct_mode_topic"]
+
+[[permission]]
+identifier = "deny-switch-plugin-direct-mode-topic"
+description = "Denies the switch_plugin_direct_mode_topic command without any pre-configured scope."
+commands.deny = ["switch_plugin_direct_mode_topic"]

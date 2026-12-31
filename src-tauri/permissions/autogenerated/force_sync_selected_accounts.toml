@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-force-sync-selected-accounts"
+description = "Enables the force_sync_selected_accounts command without any pre-configured scope."
+commands.allow = ["force_sync_selected_accounts"]
+
+[[permission]]
+identifier = "deny-force-sync-selected-accounts"
+description = "Denies the force_sync_selected_accounts command without any pre-configured scope."
+commands.deny = ["force_sync_selected_accounts"]

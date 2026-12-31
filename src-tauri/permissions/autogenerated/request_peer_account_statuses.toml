@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-request-peer-account-statuses"
+description = "Enables the request_peer_account_statuses command without any pre-configured scope."
+commands.allow = ["request_peer_account_statuses"]
+
+[[permission]]
+identifier = "deny-request-peer-account-statuses"
+description = "Denies the request_peer_account_statuses command without any pre-configured scope."
+commands.deny = ["request_peer_account_statuses"]
