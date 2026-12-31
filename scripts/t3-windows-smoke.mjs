@@ -281,7 +281,7 @@ async function main() {
     );
     record(
       "about-version-and-channel",
-      /0\.9\.19/.test(aboutText) && /sabercomo\/multi-agent-account-manager/.test(aboutText),
+      containsVersion(aboutText) && /sabercomo\/multi-agent-account-manager/.test(aboutText),
       aboutText.slice(0, 160)
     );
     await screenshot(cdp, "05-settings-about.png");
